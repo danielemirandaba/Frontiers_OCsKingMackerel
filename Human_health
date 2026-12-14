@@ -1,0 +1,9453 @@
+---
+title: "Cavala Manuscript"
+author: "Daniele Miranda"
+date: "2026-08-10"
+output: html_document
+---
+
+```{r}
+#reading file
+library("flextable")
+library(readr)
+library(ggplot2)
+library(tidyr)
+setwd("/Users/ddealmei/Library/CloudStorage/OneDrive-Personal/Área de Trabalho/BackupLenovo/Miranda_(September_02)/Miranda et al/Cavala Manuscript")
+Compilado_Cavalas <- read_csv("~/OneDrive/Área de Trabalho/BackupLenovo/Miranda_(September_02)/Miranda et al/Cavala Manuscript/OCs_Cavala.csv")
+View(Compilado_Cavalas)
+```
+Replacing <LOQ
+
+```{r}
+# Prepare nondetects, substitute LOQ/2, and calculate contaminant sums.
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(rstatix)
+
+# ============================================================
+# 1. CHECK COLUMN IDENTITIES
+# ============================================================
+
+# PCBs
+names(Compilado_Cavalas)[14:161]
+
+# Chlordanes + DDTs
+names(Compilado_Cavalas)[162:169]
+
+
+# ============================================================
+# 3. CLEAN INDIVIDUAL OC CONCENTRATIONS
+#
+# "nd"      -> NA
+# "< 0.32"  -> 0.16
+# "<0.32"   -> 0.16
+# Numeric values remain unchanged
+# ============================================================
+
+Compilado_Cavalas <- Compilado_Cavalas %>%
+  mutate(
+    across(
+      14:169,
+      ~ {
+        x <- trimws(tolower(as.character(.x)))
+
+        # Non-detects
+        x[x == "nd"] <- NA_character_
+
+        # Values reported below LOQ
+        is_loq <- grepl("^<", x)
+
+        x[is_loq] <- as.character(
+          as.numeric(
+            trimws(
+              sub("^<", "", x[is_loq])
+            )
+          ) / 2
+        )
+
+        # Convert everything to numeric
+        as.numeric(x)
+      }
+    )
+  )
+
+
+# ============================================================
+# 4. CREATE PCB HOMOLOGUE SUMS
+# ============================================================
+
+Compilado_Cavalas <- Compilado_Cavalas %>%
+  mutate(
+
+    SumMono = rowSums(
+      across(14:16),
+      na.rm = TRUE
+    ),
+
+    SumDi = rowSums(
+      across(17:25),
+      na.rm = TRUE
+    ),
+
+    SumTri = rowSums(
+      across(26:45),
+      na.rm = TRUE
+    ),
+
+    SumTetra = rowSums(
+      across(46:76),
+      na.rm = TRUE
+    ),
+
+    SumPenta = rowSums(
+      across(77:101),
+      na.rm = TRUE
+    ),
+
+    SumHexa = rowSums(
+      across(102:127),
+      na.rm = TRUE
+    ),
+
+    SumHepta = rowSums(
+      across(128:147),
+      na.rm = TRUE
+    ),
+
+    SumOcta = rowSums(
+      across(148:157),
+      na.rm = TRUE
+    ),
+
+    SumNona = rowSums(
+      across(158:160),
+      na.rm = TRUE
+    ),
+
+    SumDeca = rowSums(
+      across(161),
+      na.rm = TRUE
+    )
+  )
+
+
+# ============================================================
+# 5. CREATE TOTAL PCB, CHLORDANE, AND DDT SUMS
+# ============================================================
+
+Compilado_Cavalas <- Compilado_Cavalas %>%
+  mutate(
+
+    # All individual PCB congeners
+    SumPCBs = rowSums(
+      across(14:161),
+      na.rm = TRUE
+    ),
+
+    # Chlordanes
+    SumChls = rowSums(
+      across(162:163),
+      na.rm = TRUE
+    ),
+
+    # DDTs
+    SumDDTs = rowSums(
+      across(164:169),
+      na.rm = TRUE
+    )
+  )
+
+```
+
+
+Plotting all OCs and concentrations
+```{r}
+# Plot the original city-by-tissue mean concentrations and standard errors.
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(ggpattern)
+
+# ============================================================
+# 1. Reshape data
+# ============================================================
+
+Cavala_long <- Compilado_Cavalas %>%
+  pivot_longer(
+    cols = c(SumPCBs, SumDDTs, SumChls),
+    names_to = "Compound",
+    values_to = "Concentration"
+  ) %>%
+  mutate(
+    Compound = case_when(
+      Compound == "SumPCBs" ~ "PCBs",
+      Compound == "SumDDTs" ~ "DDTs",
+      Compound == "SumChls" ~ "CHLs",
+      TRUE ~ Compound
+    ),
+
+    Tissue = factor(
+      Tissue,
+      levels = c("Muscle", "Liver")
+    ),
+
+    City = factor(
+      City,
+      levels = c("Recife","Salvador")
+    ),
+
+    Group = paste(Compound, Tissue, sep = "_"),
+
+    Group = factor(
+      Group,
+      levels = c(
+        "PCBs_Muscle",
+        "PCBs_Liver",
+        "DDTs_Muscle",
+        "DDTs_Liver",
+        "CHLs_Muscle",
+        "CHLs_Liver"
+      )
+    )
+  )
+
+
+# ============================================================
+# 2. Mean ± SE
+# ============================================================
+
+CityAvg <- Cavala_long %>%
+  group_by(City, Tissue, Group) %>%
+  summarise(
+    n = sum(!is.na(Concentration)),
+    Mean = mean(Concentration, na.rm = TRUE),
+    SD = sd(Concentration, na.rm = TRUE),
+    SE = SD / sqrt(n),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    SE = ifelse(n > 1, SE, NA_real_),
+    FillGroup = paste(City, Group, sep = "_")
+  )
+
+
+# ============================================================
+# 3. City-specific gradients
+# ============================================================
+
+city_colors <- c(
+
+    # Recife = blue gradient
+  "Recife_PCBs_Muscle" = "#08306B",
+  "Recife_PCBs_Liver"  = "#2171B5",
+  "Recife_DDTs_Muscle" = "#4292C6",
+  "Recife_DDTs_Liver"  = "#6BAED6",
+  "Recife_CHLs_Muscle" = "#9ECAE1",
+  "Recife_CHLs_Liver"  = "#C6DBEF",
+  # Salvador = golden gradient
+  "Salvador_PCBs_Muscle" = "#8C6500",
+  "Salvador_PCBs_Liver"  = "#B8860B",
+  "Salvador_DDTs_Muscle" = "#D4A017",
+  "Salvador_DDTs_Liver"  = "#E5B73B",
+  "Salvador_CHLs_Muscle" = "#F0CF72",
+  "Salvador_CHLs_Liver"  = "#F7E4A3"
+
+
+)
+
+
+# ============================================================
+# Manuscript-ready faceted plot
+# ============================================================
+
+CavalaCities <- ggplot(
+  CityAvg,
+  aes(
+    x = Group,
+    y = Mean,
+    fill = FillGroup,
+    pattern = Tissue
+  )
+) +
+
+  geom_col_pattern(
+    width = 0.70,
+    color = "black",
+    linewidth = 0.3,
+
+    # Pattern appearance
+    pattern_fill = "black",
+    pattern_colour = "black",
+    pattern_density = 0.08,
+    pattern_spacing = 0.04,
+    pattern_angle = 45,
+    pattern_key_scale_factor = 0.7
+  ) +
+
+  geom_errorbar(
+    aes(
+      ymin = Mean - SE,
+      ymax = Mean + SE
+    ),
+    width = 0.14,
+    linewidth = 0.45
+  ) +
+
+  facet_wrap(
+    ~ City,
+    nrow = 1
+  ) +
+
+  # Preserve your colors
+  scale_fill_manual(
+    values = city_colors
+  ) +
+
+  # Tissue texture
+  scale_pattern_manual(
+    values = c(
+      "Muscle" = "none",
+      "Liver" = "stripe"
+    )
+  ) +
+
+  # Since you will edit labels in PowerPoint,
+  # these can stay simple
+  scale_x_discrete(
+    labels = c(
+      "PCBs_Muscle" = "PCBs",
+      "PCBs_Liver"  = "PCBs",
+      "DDTs_Muscle" = "DDTs",
+      "DDTs_Liver"  = "DDTs",
+      "CHLs_Muscle" = "CHLs",
+      "CHLs_Liver"  = "CHLs"
+    )
+  ) +
+
+  labs(
+    x = NULL,
+    y = expression("Concentration (ng g"^{-1}*" dw)"),
+    pattern = "Tissue"
+  ) +
+
+  # Hide color legend but keep tissue-pattern legend
+  guides(
+    fill = "none",
+    pattern = guide_legend(
+      title = "Tissue"
+    )
+  ) +
+
+  theme_classic(base_size = 11) +
+
+  theme(
+    text = element_text(color = "black"),
+
+    axis.text.x = element_text(
+      color = "black",
+      size = 8,
+      angle = 0,
+      hjust = 0.5,
+      margin = margin(t = 5)
+    ),
+
+    axis.text.y = element_text(
+      color = "black",
+      size = 9
+    ),
+
+    axis.title.y = element_text(
+      color = "black",
+      size = 11,
+      margin = margin(r = 8)
+    ),
+
+    strip.text = element_text(
+      color = "black",
+      size = 11,
+      face = "bold"
+    ),
+
+    strip.background = element_rect(
+      fill = "white",
+      color = "black",
+      linewidth = 0.5
+    ),
+
+    panel.border = element_rect(
+      color = "black",
+      fill = NA,
+      linewidth = 0.5
+    ),
+
+    axis.line = element_blank(),
+
+    axis.ticks = element_line(
+      color = "black",
+      linewidth = 0.4
+    ),
+
+    panel.spacing = unit(0.4, "cm"),
+
+    legend.position = "bottom",
+
+    legend.title = element_text(size = 9),
+    legend.text = element_text(size = 9),
+
+    plot.margin = margin(
+      5, 8, 5, 5
+    )
+  )
+
+CavalaCities
+
+
+# ============================================================
+# 5. Save
+# ============================================================
+
+ggsave(
+  "CavalaCities_faceted.png",
+  plot = CavalaCities,
+  width = 8,
+  height = 4.5,
+  units = "in",
+  dpi = 600,
+  bg = "white"
+)
+
+ggsave(
+  "CavalaCities_faceted.pdf",
+  plot = CavalaCities,
+  width = 8,
+  height = 4.5,
+  units = "in"
+)
+
+
+```
+
+
+
+
+Replacing <LOQ
+
+```{r}
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(rstatix)
+
+# ============================================================
+# 1. CHECK COLUMN IDENTITIES
+# ============================================================
+
+# PCBs
+names(Compilado_Cavalas)[14:161]
+
+# Chlordanes + DDTs
+names(Compilado_Cavalas)[162:169]
+
+
+# ============================================================
+# 3. CLEAN INDIVIDUAL OC CONCENTRATIONS
+#
+# "nd"      -> NA
+# "< 0.32"  -> 0.16
+# "<0.32"   -> 0.16
+# Numeric values remain unchanged
+# ============================================================
+
+Compilado_Cavalas <- Compilado_Cavalas %>%
+  mutate(
+    across(
+      14:169,
+      ~ {
+        x <- trimws(tolower(as.character(.x)))
+
+        # Non-detects
+        x[x == "nd"] <- NA_character_
+
+        # Values reported below LOQ
+        is_loq <- grepl("^<", x)
+
+        x[is_loq] <- as.character(
+          as.numeric(
+            trimws(
+              sub("^<", "", x[is_loq])
+            )
+          ) / 2
+        )
+
+        # Convert everything to numeric
+        as.numeric(x)
+      }
+    )
+  )
+
+
+# ============================================================
+# 4. CREATE PCB HOMOLOGUE SUMS
+# ============================================================
+
+Compilado_Cavalas <- Compilado_Cavalas %>%
+  mutate(
+
+    SumMono = rowSums(
+      across(14:16),
+      na.rm = TRUE
+    ),
+
+    SumDi = rowSums(
+      across(17:25),
+      na.rm = TRUE
+    ),
+
+    SumTri = rowSums(
+      across(26:45),
+      na.rm = TRUE
+    ),
+
+    SumTetra = rowSums(
+      across(46:76),
+      na.rm = TRUE
+    ),
+
+    SumPenta = rowSums(
+      across(77:101),
+      na.rm = TRUE
+    ),
+
+    SumHexa = rowSums(
+      across(102:127),
+      na.rm = TRUE
+    ),
+
+    SumHepta = rowSums(
+      across(128:147),
+      na.rm = TRUE
+    ),
+
+    SumOcta = rowSums(
+      across(148:157),
+      na.rm = TRUE
+    ),
+
+    SumNona = rowSums(
+      across(158:160),
+      na.rm = TRUE
+    ),
+
+    SumDeca = rowSums(
+      across(161),
+      na.rm = TRUE
+    )
+  )
+
+
+# ============================================================
+# 5. CREATE TOTAL PCB, CHLORDANE, AND DDT SUMS
+# ============================================================
+
+Compilado_Cavalas <- Compilado_Cavalas %>%
+  mutate(
+
+    # All individual PCB congeners
+    SumPCBs = rowSums(
+      across(14:161),
+      na.rm = TRUE
+    ),
+
+    # Chlordanes
+    SumChls = rowSums(
+      across(162:163),
+      na.rm = TRUE
+    ),
+
+    # DDTs
+    SumDDTs = rowSums(
+      across(164:169),
+      na.rm = TRUE
+    )
+  )
+
+```
+
+AverageSD for muscle and liver
+```{r}
+# Summarize contaminant concentrations by tissue.
+PCB_tissue_mean <- Compilado_Cavalas %>%
+  filter(Tissue %in% c("Muscle", "Liver")) %>%
+  group_by(Tissue) %>%
+  summarise(
+    N = sum(!is.na(SumPCBs)),
+    Mean = mean(SumPCBs, na.rm = TRUE),
+    SE = sd(SumPCBs, na.rm = TRUE) / sqrt(N),
+    .groups = "drop"
+  )
+
+PCB_tissue_mean
+
+PCB_tissue_mean <- Compilado_Cavalas %>%
+  filter(Tissue %in% c("Muscle", "Liver")) %>%
+  group_by(Tissue) %>%
+  summarise(
+    N = sum(!is.na(SumPCBs)),
+    Mean = mean(SumPCBs, na.rm = TRUE),
+    SE = sd(SumPCBs, na.rm = TRUE) / sqrt(N),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    `Mean ± SE` = sprintf("%.2f ± %.2f", Mean, SE)
+  )
+
+PCB_tissue_mean
+
+
+DDT_tissue_mean <- Compilado_Cavalas %>%
+  filter(Tissue %in% c("Muscle", "Liver")) %>%
+  group_by(Tissue) %>%
+  summarise(
+    N = sum(!is.na(SumDDTs)),
+    Mean = mean(SumDDTs, na.rm = TRUE),
+    SE = sd(SumDDTs, na.rm = TRUE) / sqrt(N),
+    .groups = "drop"
+  )
+
+DDT_tissue_mean
+
+DDT_tissue_mean <- Compilado_Cavalas %>%
+  filter(Tissue %in% c("Muscle", "Liver")) %>%
+  group_by(Tissue) %>%
+  summarise(
+    N = sum(!is.na(SumDDTs)),
+    Mean = mean(SumDDTs, na.rm = TRUE),
+    SE = sd(SumDDTs, na.rm = TRUE) / sqrt(N),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    `Mean ± SE` = sprintf("%.2f ± %.2f", Mean, SE)
+  )
+
+DDT_tissue_mean
+
+```
+
+
+
+Looking for difference between cities - testing normality and homostecidytuehr
+```{r}
+# Compare cities within each tissue and check distributional assumptions.
+# ============================================================
+# RECIFE vs SALVADOR
+# SumPCBs, SumChls and SumDDTs
+# Separately for Muscle and Liver
+# ============================================================
+
+Sum_vars <- c(
+  "SumPCBs",
+  "SumChls",
+  "SumDDTs"
+)
+
+
+# ============================================================
+# CREATE WORKING DATASET
+# ============================================================
+
+PCB_DDT_city_wide <- Compilado_Cavalas %>%
+  filter(
+    City %in% c("Salvador", "Recife"),
+    Tissue %in% c("Muscle", "Liver")
+  ) %>%
+    dplyr::select(
+    City,
+    Tissue,
+    all_of(Sum_vars)
+  )
+
+
+# ============================================================
+# CONVERT TO LONG FORMAT
+# ============================================================
+
+PCB_DDT_city_long <- PCB_DDT_city_wide %>%
+  pivot_longer(
+    cols = all_of(Sum_vars),
+    names_to = "Contaminant",
+    values_to = "Concentration"
+  ) %>%
+  mutate(
+    City = factor(
+      City,
+      levels = c("Salvador", "Recife")
+    ),
+
+    Tissue = factor(
+      Tissue,
+      levels = c("Muscle", "Liver")
+    ),
+
+    Contaminant = factor(
+      Contaminant,
+      levels = c(
+        "SumPCBs",
+        "SumChls",
+        "SumDDTs"
+      )
+    )
+  )
+
+
+# ============================================================
+# 7. DESCRIPTIVE STATISTICS
+# ============================================================
+
+PCB_DDT_descriptive <- PCB_DDT_city_long %>%
+  group_by(
+    Tissue,
+    Contaminant,
+    City
+  ) %>%
+  summarise(
+    N = sum(!is.na(Concentration)),
+
+    Mean = mean(
+      Concentration,
+      na.rm = TRUE
+    ),
+
+    SD = sd(
+      Concentration,
+      na.rm = TRUE
+    ),
+
+    SE = SD / sqrt(N),
+
+    Median = median(
+      Concentration,
+      na.rm = TRUE
+    ),
+
+    Min = min(
+      Concentration,
+      na.rm = TRUE
+    ),
+
+    Max = max(
+      Concentration,
+      na.rm = TRUE
+    ),
+
+    .groups = "drop"
+  )
+
+PCB_DDT_descriptive
+
+
+# ============================================================
+# SHAPIRO-WILK NORMALITY TEST
+# Only groups with sufficient variation
+# ============================================================
+
+PCB_DDT_normality <- PCB_DDT_city_long %>%
+  group_by(
+    Tissue,
+    Contaminant,
+    City
+  ) %>%
+  filter(
+    sum(!is.na(Concentration)) >= 3,
+    n_distinct(Concentration[!is.na(Concentration)]) > 1
+  ) %>%
+  shapiro_test(
+    Concentration
+  ) %>%
+  ungroup()
+
+PCB_DDT_normality
+
+# ============================================================
+# 9. Q-Q PLOTS
+# ============================================================
+
+PCB_DDT_QQ <- ggplot(
+  PCB_DDT_city_long,
+  aes(
+    sample = Concentration,
+    color = City
+  )
+) +
+  stat_qq(
+    size = 2
+  ) +
+  stat_qq_line() +
+  facet_grid(
+    Tissue ~ Contaminant,
+    scales = "free"
+  ) +
+  scale_color_manual(
+    values = c(
+      "Salvador" = "gold",
+      "Recife" = "darkblue"
+    )
+  ) +
+  labs(
+    x = "Theoretical quantiles",
+    y = "Sample quantiles",
+    color = "City"
+  ) +
+  theme_classic() +
+  theme(
+    strip.background = element_blank(),
+    panel.border = element_rect(
+      color = "black",
+      fill = NA
+    )
+  )
+
+PCB_DDT_QQ
+
+
+# ============================================================
+# 10. LEVENE'S TEST
+# ============================================================
+
+PCB_DDT_levene <- PCB_DDT_city_long %>%
+  group_by(
+    Tissue,
+    Contaminant
+  ) %>%
+  levene_test(
+    Concentration ~ City
+  ) %>%
+  ungroup()
+
+PCB_DDT_levene
+
+# ============================================================
+# 11. RECIFE vs SALVADOR
+# WILCOXON RANK-SUM TEST
+# Separately by Tissue and Contaminant
+# ============================================================
+
+PCB_DDT_city_test <- PCB_DDT_city_long %>%
+  group_by(
+    Tissue,
+    Contaminant
+  ) %>%
+  wilcox_test(
+    Concentration ~ City,
+    exact = FALSE
+  ) %>%
+  ungroup() %>%
+  group_by(Tissue) %>%
+  adjust_pvalue(
+    method = "BH"
+  ) %>%
+  add_significance(
+    p.col = "p.adj"
+  ) %>%
+  ungroup()
+
+PCB_DDT_city_test
+
+```
+
+
+PCA Plot both tissues together
+```{R}
+# Run the original pooled PCB PCA with detection filtering and imputation.
+
+# ============================================================
+# PCA OF PCB CONGENERS
+#
+# Rules:
+# Detection frequency = only values >LOQ
+# Keep congeners with >50% detection frequency
+# <LOQ = 1/2 LOQ
+# ND = NA
+# Remaining NA values are imputed using missMDA
+# Rows 1–62
+# PCB congeners = columns 14:161
+# ============================================================
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(missMDA)
+
+
+# ============================================================
+# 1. DEFINE PCB COLUMNS
+# ============================================================
+
+PCB_cols <- 14:161
+
+# Check PCB names
+names(Compilado_Cavalas)[PCB_cols]
+
+
+# ============================================================
+# 2. CREATE RAW PCB DATASET
+# Used only for detection-frequency calculation
+# ============================================================
+
+PCB_raw <- Compilado_Cavalas[1:62, PCB_cols]
+
+
+# ============================================================
+# 3. CALCULATE DETECTION FREQUENCY
+#
+# Only values >LOQ count as detections
+#
+# ND      = not detected
+# <LOQ    = not counted as detected
+# >LOQ    = detected
+# ============================================================
+
+PCB_detection_frequency <- sapply(
+  PCB_raw,
+  function(x) {
+
+    x <- trimws(
+      tolower(
+        as.character(x)
+      )
+    )
+
+    detected <- !is.na(x) &
+      !x %in% c(
+        "nd",
+        "n.d.",
+        "n.d",
+        ""
+      ) &
+      !grepl("^<", x)
+
+    sum(detected) / length(x) * 100
+  }
+)
+
+
+# ============================================================
+# 4. CREATE DETECTION-FREQUENCY TABLE
+# ============================================================
+
+PCB_DF_table <- data.frame(
+  Compound = names(PCB_detection_frequency),
+  Detection_Frequency = as.numeric(
+    PCB_detection_frequency
+  )
+) %>%
+  arrange(
+    desc(Detection_Frequency)
+  )
+
+PCB_DF_table
+
+
+# ============================================================
+# 5. KEEP ONLY CONGENERS WITH >50% DF
+# Change 50 here if needed
+# ============================================================
+
+DF_cutoff <- 50
+
+PCB_keep <- names(
+  PCB_detection_frequency[
+    PCB_detection_frequency > DF_cutoff
+  ]
+)
+
+# Number retained
+length(PCB_keep)
+
+# Names retained
+PCB_keep
+
+
+# Table containing only selected congeners
+PCB_DF_selected <- PCB_DF_table %>%
+  filter(
+    Detection_Frequency > DF_cutoff
+  )
+
+PCB_DF_selected
+
+
+# ============================================================
+# 6. CREATE PCA DATASET
+# ============================================================
+
+PCB_PCA_data <- Compilado_Cavalas[1:62, ] %>%
+  dplyr::select(
+    City,
+    Tissue,
+    all_of(PCB_keep)
+  )
+
+
+# ============================================================
+# 7. CLEAN PCB CONCENTRATIONS
+#
+# ND     -> NA
+# <LOQ   -> 1/2 LOQ
+# >LOQ   -> unchanged
+# ============================================================
+
+PCB_PCA_data <- PCB_PCA_data %>%
+  mutate(
+    across(
+      all_of(PCB_keep),
+      ~ {
+
+        x <- trimws(
+          tolower(
+            as.character(.x)
+          )
+        )
+
+        # ND -> NA
+        x[x %in% c(
+          "nd",
+          "n.d.",
+          "n.d",
+          ""
+        )] <- NA_character_
+
+        # Identify values reported as <LOQ
+        is_loq <- grepl(
+          "^<",
+          x
+        )
+
+        # Replace <LOQ with 1/2 LOQ
+        x[is_loq] <- as.character(
+          as.numeric(
+            trimws(
+              sub(
+                "^<",
+                "",
+                x[is_loq]
+              )
+            )
+          ) / 2
+        )
+
+        # Convert remaining values to numeric
+        as.numeric(x)
+      }
+    )
+  )
+
+
+# ============================================================
+# 8. CHECK MISSING VALUES
+# These should correspond mainly to ND
+# ============================================================
+
+PCB_NA_check <- data.frame(
+  Compound = PCB_keep,
+
+  N_ND = sapply(
+    PCB_PCA_data[PCB_keep],
+    function(x) {
+      sum(is.na(x))
+    }
+  ),
+
+  Percent_ND = sapply(
+    PCB_PCA_data[PCB_keep],
+    function(x) {
+      mean(is.na(x)) * 100
+    }
+  )
+) %>%
+  arrange(
+    desc(Percent_ND)
+  )
+
+PCB_NA_check
+
+
+# ============================================================
+# 9. CHECK TOTAL PERCENT MISSING IN PCA MATRIX
+# ============================================================
+
+PCB_missing_percent <- (
+  sum(
+    is.na(
+      PCB_PCA_data[PCB_keep]
+    )
+  ) /
+    (
+      nrow(PCB_PCA_data) *
+        length(PCB_keep)
+    )
+) * 100
+
+PCB_missing_percent
+
+
+# ============================================================
+# 10. CHECK FOR TRUE ZERO VALUES
+#
+# Important before log transformation
+# ============================================================
+
+PCB_zero_check <- sapply(
+  PCB_PCA_data[PCB_keep],
+  function(x) {
+    sum(
+      x == 0,
+      na.rm = TRUE
+    )
+  }
+)
+
+PCB_zero_check
+
+
+# ============================================================
+# 11. LOG10 TRANSFORM
+#
+# NA values remain NA
+#
+# Because <LOQ values were replaced with 1/2 LOQ,
+# positive substituted values can be log-transformed.
+# ============================================================
+
+PCB_PCA_log <- PCB_PCA_data %>%
+  mutate(
+    across(
+      all_of(PCB_keep),
+      ~ log10(.x)
+    )
+  )
+
+
+# ============================================================
+# 12. CREATE NUMERIC MATRIX FOR IMPUTATION
+# ============================================================
+
+PCB_matrix <- PCB_PCA_log %>%
+    dplyr::select(
+    all_of(PCB_keep)
+  )
+
+
+# ============================================================
+# 13. CHECK FOR VARIABLES WITH ZERO VARIANCE
+# Before imputation
+# ============================================================
+
+PCB_SD <- sapply(
+  PCB_matrix,
+  sd,
+  na.rm = TRUE
+)
+
+PCB_zero_variance <- names(
+  PCB_SD[
+    PCB_SD == 0 |
+      is.na(PCB_SD)
+  ]
+)
+
+PCB_zero_variance
+
+
+# Remove zero-variance congeners if any
+PCB_keep_final <- setdiff(
+  PCB_keep,
+  PCB_zero_variance
+)
+
+length(PCB_keep_final)
+
+PCB_keep_final
+
+
+# Recreate PCA matrix using final congeners
+PCB_matrix <- PCB_PCA_log %>%
+    dplyr::select(
+    all_of(PCB_keep_final)
+  )
+
+
+# ============================================================
+# 14. ESTIMATE NUMBER OF COMPONENTS FOR IMPUTATION
+#
+# missMDA determines an appropriate number of PCs
+# to use when estimating missing ND values
+# ============================================================
+
+set.seed(123)
+
+PCB_ncp <- estim_ncpPCA(
+  PCB_matrix,
+  method.cv = "Kfold",
+  nbsim = 100
+)
+
+PCB_ncp$ncp
+
+
+# ============================================================
+# 15. IMPUTE MISSING ND VALUES
+#
+# ND values are estimated using the multivariate
+# structure of the PCB dataset
+# ============================================================
+
+set.seed(123)
+
+PCB_imputed <- imputePCA(
+  PCB_matrix,
+  ncp = PCB_ncp$ncp
+)
+
+
+# Complete dataset after imputation
+PCB_complete <- as.data.frame(
+  PCB_imputed$completeObs
+)
+
+
+# ============================================================
+# 16. CHECK IMPUTATION
+# ============================================================
+
+# Should be 0
+sum(
+  is.na(
+    PCB_complete
+  )
+)
+
+# Dimensions
+dim(
+  PCB_complete
+)
+
+
+# ============================================================
+# 17. RUN PCA
+# ============================================================
+
+PCB_PCA <- prcomp(
+  PCB_complete,
+  center = TRUE,
+  scale. = TRUE
+)
+
+
+# ============================================================
+# 18. CALCULATE VARIANCE EXPLAINED
+# ============================================================
+
+PCB_variance_explained <- (
+  PCB_PCA$sdev^2 /
+    sum(
+      PCB_PCA$sdev^2
+    )
+) * 100
+
+
+# First 5 PCs
+round(
+  PCB_variance_explained[1:5],
+  1
+)
+
+
+# ============================================================
+# 19. EXTRACT PCA SCORES
+# ============================================================
+
+PCB_PCA_scores <- as.data.frame(
+  PCB_PCA$x
+)
+
+
+# Add City and Tissue
+PCB_PCA_scores$City <- PCB_PCA_log$City
+PCB_PCA_scores$Tissue <- PCB_PCA_log$Tissue
+
+
+# Factor order
+PCB_PCA_scores <- PCB_PCA_scores %>%
+  mutate(
+
+    City = factor(
+      City,
+      levels = c(
+        "Salvador",
+        "Recife"
+      )
+    ),
+
+    Tissue = factor(
+      Tissue,
+      levels = c(
+        "Muscle",
+        "Liver"
+      )
+    )
+  )
+
+
+# Check number of samples retained
+PCB_PCA_scores %>%
+  count(
+    City,
+    Tissue
+  )
+
+
+# ============================================================
+# 20. EXTRACT PCA LOADINGS
+# ============================================================
+
+PCB_PCA_loadings <- as.data.frame(
+  PCB_PCA$rotation
+)
+
+PCB_PCA_loadings$Compound <- rownames(
+  PCB_PCA_loadings
+)
+
+PCB_PCA_loadings <- PCB_PCA_loadings %>%
+    dplyr::select(
+    Compound,
+    everything()
+  )
+
+PCB_PCA_loadings
+
+
+# ============================================================
+# 21. TOP CONTRIBUTORS TO PC1
+# ============================================================
+
+PCB_PC1_top <- PCB_PCA_loadings %>%
+  arrange(
+    desc(
+      abs(PC1)
+    )
+  ) %>%
+    dplyr::select(
+    Compound,
+    PC1
+  ) %>%
+  head(15)
+
+PCB_PC1_top
+
+
+# ============================================================
+# 22. TOP CONTRIBUTORS TO PC2
+# ============================================================
+
+PCB_PC2_top <- PCB_PCA_loadings %>%
+  arrange(
+    desc(
+      abs(PC2)
+    )
+  ) %>%
+    dplyr::select(
+    Compound,
+    PC2
+  ) %>%
+  head(15)
+
+PCB_PC2_top
+
+
+# ============================================================
+# 23. PCA SCORES PLOT
+# PC1 vs PC2
+#
+# Color = City
+# Shape = Tissue
+# ============================================================
+
+PCB_PCA_plot <- ggplot(
+  PCB_PCA_scores,
+  aes(
+    x = PC1,
+    y = PC2,
+    color = City,
+    shape = Tissue
+  )
+) +
+
+  geom_point(
+    size = 3,
+    alpha = 0.8
+  ) +
+
+  stat_ellipse(
+    aes(
+      group = interaction(
+        City,
+        Tissue
+      )
+    ),
+    level = 0.95,
+    linewidth = 0.8,
+    linetype = "dashed"
+  ) +
+
+  scale_color_manual(
+    values = c(
+      "Salvador" = "gold",
+      "Recife" = "darkblue"
+    )
+  ) +
+
+  scale_shape_manual(
+    values = c(
+      "Muscle" = 16,
+      "Liver" = 17
+    )
+  ) +
+
+  labs(
+    x = paste0(
+      "PC1 (",
+      round(
+        PCB_variance_explained[1],
+        1
+      ),
+      "%)"
+    ),
+
+    y = paste0(
+      "PC2 (",
+      round(
+        PCB_variance_explained[2],
+        1
+      ),
+      "%)"
+    ),
+
+    color = "City",
+    shape = "Tissue"
+  ) +
+
+  theme_classic() +
+
+  theme(
+    text = element_text(
+      color = "black"
+    ),
+
+    axis.text = element_text(
+      color = "black",
+      size = 10
+    ),
+
+    axis.title = element_text(
+      color = "black",
+      size = 11
+    ),
+
+    legend.text = element_text(
+      color = "black",
+      size = 9
+    ),
+
+    legend.title = element_text(
+      color = "black",
+      size = 10
+    ),
+
+    legend.position = "right",
+
+    panel.border = element_rect(
+      color = "black",
+      fill = NA,
+      linewidth = 0.7
+    )
+  )
+
+
+PCB_PCA_plot
+
+
+# ============================================================
+# 24. PCA PLOT SEPARATED BY TISSUE
+# ============================================================
+
+PCB_PCA_plot_tissue <- ggplot(
+  PCB_PCA_scores,
+  aes(
+    x = PC1,
+    y = PC2,
+    color = City,
+    shape = Tissue
+  )
+) +
+
+  geom_point(
+    size = 3,
+    alpha = 0.8
+  ) +
+
+  stat_ellipse(
+    aes(
+      group = City
+    ),
+    level = 0.95,
+    linewidth = 0.8,
+    linetype = "dashed"
+  ) +
+
+  facet_wrap(
+    ~Tissue
+  ) +
+
+  scale_color_manual(
+    values = c(
+      "Salvador" = "gold",
+      "Recife" = "darkblue"
+    )
+  ) +
+
+  scale_shape_manual(
+    values = c(
+      "Muscle" = 16,
+      "Liver" = 17
+    )
+  ) +
+
+  labs(
+    x = paste0(
+      "PC1 (",
+      round(
+        PCB_variance_explained[1],
+        1
+      ),
+      "%)"
+    ),
+
+    y = paste0(
+      "PC2 (",
+      round(
+        PCB_variance_explained[2],
+        1
+      ),
+      "%)"
+    ),
+
+    color = "City",
+    shape = "Tissue"
+  ) +
+
+  theme_classic() +
+
+  theme(
+    text = element_text(
+      color = "black"
+    ),
+
+    axis.text = element_text(
+      color = "black",
+      size = 10
+    ),
+
+    axis.title = element_text(
+      color = "black",
+      size = 11
+    ),
+
+    strip.text = element_text(
+      color = "black",
+      size = 11,
+      face = "bold"
+    ),
+
+    strip.background = element_blank(),
+
+    legend.position = "top",
+
+    panel.border = element_rect(
+      color = "black",
+      fill = NA,
+      linewidth = 0.7
+    )
+  )
+
+
+PCB_PCA_plot_tissue
+
+
+
+ggsave("PCB_PCA_plot_tissue.png", plot = PCB_PCA_plot_tissue, width = 10, height = 6, dpi = 300) 
+
+
+#save csv
+
+write.csv(
+  PCB_PCA_loadings,
+  "PCB_PCA_loadings.csv",
+  row.names = FALSE
+)
+```
+
+## Separate PCAs for Muscle and Liver
+
+```{r tissue-pca}
+# Run the original tissue-specific PCA and export its scores and loadings.
+library(dplyr)
+library(missMDA)
+library(ggplot2)
+
+# Reload original values, including <LOQ labels
+pca_raw <- read.csv(
+  "OCs_Cavala.csv",
+  stringsAsFactors = FALSE,
+  check.names = FALSE
+)
+
+out_dir <- "PCA_results"
+dir.create(out_dir, showWarnings = FALSE)
+
+# Add tissue/stage information to warnings without hiding them
+with_context <- function(expr, label) {
+  withCallingHandlers(
+    expr,
+    warning = function(w) message("[", label, "] ", conditionMessage(w))
+  )
+}
+
+# Cross-validation with a configurable imputation iteration limit
+select_ncp <- function(X, ncp.max, nbsim = 100, maxiter = 10000) {
+  X <- as.matrix(X)
+  observed <- which(!is.na(X))
+  errors <- matrix(NA_real_, nbsim, ncp.max + 1)
+
+  set.seed(123)
+
+  for (i in seq_len(nbsim)) {
+    # Hold out 5% of measured entries for validation
+    held <- sample(observed, max(1L, floor(0.05 * length(observed))))
+    train <- X
+    train[held] <- NA_real_
+
+    if (any(colSums(!is.na(train)) < 2)) {
+      stop("A validation split leaves too few observations in a column.")
+    }
+
+    for (k in 0:ncp.max) {
+      if (k == 0) {
+        prediction <- matrix(
+          rep(colMeans(train, na.rm = TRUE), each = nrow(train)),
+          nrow = nrow(train)
+        )
+      } else {
+        fit <- withCallingHandlers(
+          imputePCA(
+            train, ncp = k, method = "Regularized",
+            scale = TRUE, threshold = 1e-4, maxiter = maxiter
+          ),
+          warning = function(w) {
+            stop(
+              "Component selection: split ", i, ", ncp = ", k,
+              ": ", conditionMessage(w), call. = FALSE
+            )
+          }
+        )
+        prediction <- fit$completeObs
+      }
+
+      errors[i, k + 1] <- mean((prediction[held] - X[held])^2)
+    }
+  }
+
+  criterion <- colMeans(errors)
+  names(criterion) <- 0:ncp.max
+  list(ncp = which.min(criterion) - 1L, criterion = criterion)
+}
+run_pca <- function(tissue) {
+  dat <- filter(pca_raw, Tissue == tissue)
+  if (nrow(dat) < 3) stop(tissue, ": too few samples.")
+
+  raw <- dat[, 14:161, drop = FALSE]
+  text <- lapply(raw, function(x) tolower(trimws(as.character(x))))
+
+  # Validate values and replace <LOQ with LOQ/2
+  cleaned <- lapply(names(text), function(nm) {
+    x <- text[[nm]]
+    missing <- is.na(x) | x == "" | grepl("^n\\.?d\\.?$", x)
+    below <- !missing & grepl("^<", x)
+    x[missing] <- NA_character_
+
+    value <- suppressWarnings(as.numeric(sub("^<\\s*", "", x)))
+    bad <- !missing & !is.finite(value)
+    if (any(bad)) {
+      stop(tissue, " / ", nm, ": check ",
+           paste(unique(x[bad]), collapse = ", "))
+    }
+    value[below] <- value[below] / 2
+    value
+  })
+  names(cleaned) <- names(raw)
+
+  # Calculate detection frequency BEFORE replacing <LOQ
+  detection <- vapply(text, function(x) {
+    mean(!is.na(x) & x != "" &
+           !grepl("^n\\.?d\\.?$|^<", x)) * 100
+  }, numeric(1))
+
+  X <- as.data.frame(cleaned)[, detection > 50, drop = FALSE]
+  if (any(as.matrix(X) <= 0, na.rm = TRUE)) {
+    warning(tissue, ": nonpositive values changed to NA.")
+  }
+  X[X <= 0] <- NA_real_
+  X <- log10(X)
+
+  valid <- vapply(X, function(x) {
+    sum(is.finite(x)) >= 3 && is.finite(sd(x, na.rm = TRUE)) &&
+      sd(x, na.rm = TRUE) > 0
+  }, logical(1))
+  X <- X[, valid, drop = FALSE]
+
+  if (ncol(X) < 2) stop(tissue, ": too few usable congeners.")
+  if (any(rowSums(!is.na(X)) == 0)) {
+    stop(tissue, ": a sample has no observed retained congeners.")
+  }
+
+  missingness <- data.frame(
+    Fish = dat$Fish, City = dat$City, Tissue = tissue,
+    Observed_congeners = rowSums(!is.na(X)),
+    Missing_percent = 100 * rowMeans(is.na(X))
+  )
+
+  message(tissue, ": ", nrow(X), " samples, ", ncol(X),
+          " congeners, ", round(100 * mean(is.na(X)), 1), "% missing.")
+  print(missingness[order(-missingness$Missing_percent), ])
+
+  cv <- NULL
+  ncp <- NA_integer_
+  complete <- as.matrix(X)
+
+  if (anyNA(X)) {
+    message(tissue, ": selecting imputation components")
+
+cv <- select_ncp(
+  X,
+  ncp.max = min(5, nrow(X) - 2, ncol(X) - 1),
+  maxiter = 10000
+)
+
+ncp <- cv$ncp
+print(cv)
+
+    set.seed(123)
+    complete <- with_context(
+      imputePCA(
+        X, ncp = ncp, method = "Regularized",
+        scale = TRUE, maxiter = 5000
+      )$completeObs,
+      paste(tissue, "final imputation")
+    )
+  }
+
+  if (any(!is.finite(complete))) stop(tissue, ": invalid imputed values.")
+  pca <- prcomp(complete, center = TRUE, scale. = TRUE)
+  variance <- 100 * pca$sdev^2 / sum(pca$sdev^2)
+
+  scores <- data.frame(
+    Fish = dat$Fish, City = dat$City, Tissue = tissue, pca$x,
+    row.names = NULL
+  )
+  loadings <- data.frame(
+    Compound = rownames(pca$rotation), pca$rotation, row.names = NULL
+  )
+  explained <- data.frame(
+    PC = paste0("PC", seq_along(variance)),
+    Explained_percent = variance,
+    Cumulative_percent = cumsum(variance)
+  )
+  compounds <- data.frame(
+    Compound = names(raw),
+    Detection_percent = unname(detection),
+    Retained = names(raw) %in% colnames(X)
+  )
+
+  plot <- ggplot(scores, aes(PC1, PC2, color = City)) +
+    geom_point(size = 3, alpha = 0.8) +
+    stat_ellipse(level = 0.95, linetype = "dashed") +
+    scale_color_manual(values = c(Salvador = "gold", Recife = "darkblue")) +
+    labs(
+      title = tissue,
+      x = sprintf("PC1 (%.1f%%)", variance[1]),
+      y = sprintf("PC2 (%.1f%%)", variance[2])
+    ) +
+    theme_classic()
+
+  tables <- list(
+    Scores = scores, Loadings = loadings, Explained_variance = explained,
+    Sample_missingness = missingness, Compound_report = compounds
+  )
+  for (nm in names(tables)) {
+    write.csv(tables[[nm]],
+              file.path(out_dir, paste0(tissue, "_", nm, ".csv")),
+              row.names = FALSE)
+  }
+  for (ext in c("png", "pdf")) {
+    ggsave(file.path(out_dir, paste0(tissue, "_PCA.", ext)),
+           plot = plot, width = 7, height = 5,
+           units = "in", dpi = 300, bg = "white")
+  }
+
+  result <- list(
+    pca = pca, scores = scores, loadings = loadings,
+    variance = variance, ncp = ncp, cv_result = cv,
+    sample_missingness = missingness, plot = plot
+  )
+  saveRDS(result, file.path(out_dir, paste0(tissue, "_PCA_results.rds")))
+  result
+}
+
+muscle <- run_pca("Muscle")
+liver  <- run_pca("Liver")
+
+print(muscle$plot)
+print(liver$plot)
+```
+
+
+## Tissue-specific PCA and sensitivity analysis
+
+```{r pca-sensitivity, fig.width=7, fig.height=5}
+# Compare the original full PCA with the analysis excluding high-missingness fish.
+library(dplyr)
+library(missMDA)
+library(ggplot2)
+
+raw_data <- read.csv(
+  "OCs_Cavala.csv", stringsAsFactors = FALSE, check.names = FALSE
+)
+out_dir <- "PCA_sensitivity"
+dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+
+# Stop if imputation warns, including failure to converge.
+checked_impute <- function(X, ncp, threshold, label) {
+  withCallingHandlers(
+    imputePCA(
+      X, ncp = ncp, method = "Regularized", scale = TRUE,
+      threshold = threshold, maxiter = 10000
+    ),
+    warning = function(w) {
+      stop(label, ": ", conditionMessage(w), call. = FALSE)
+    }
+  )
+}
+
+# Cross-validation with an increased imputation iteration limit.
+select_ncp <- function(X, label, nbsim = 100) {
+  candidates <- 0:min(5L, nrow(X) - 2L, ncol(X) - 1L)
+  observed <- which(!is.na(X))
+  errors <- matrix(NA_real_, nbsim, length(candidates))
+  set.seed(123)
+
+  for (i in seq_len(nbsim)) {
+    valid <- FALSE
+    for (attempt in seq_len(100)) {
+      held <- sample(observed, max(1L, floor(0.05 * length(observed))))
+      train <- X
+      train[held] <- NA_real_
+      valid <- all(rowSums(!is.na(train)) > 0) &&
+        all(colSums(!is.na(train)) >= 2) &&
+        all(apply(train, 2, sd, na.rm = TRUE) > 0)
+      if (valid) break
+    }
+    if (!valid) stop(label, ": no usable validation split.")
+
+    for (j in seq_along(candidates)) {
+      k <- candidates[j]
+      prediction <- if (k == 0) {
+        matrix(
+          rep(colMeans(train, na.rm = TRUE), each = nrow(train)),
+          nrow = nrow(train)
+        )
+      } else {
+        checked_impute(
+          train, k, 1e-4, paste(label, "split", i, "ncp", k)
+        )$completeObs
+      }
+      if (any(!is.finite(prediction[held]))) {
+        stop(label, ": invalid validation predictions.")
+      }
+      errors[i, j] <- mean((prediction[held] - X[held])^2)
+    }
+  }
+
+  criterion <- data.frame(
+    Components = candidates, Prediction_MSE = colMeans(errors)
+  )
+  list(
+    ncp = candidates[which.min(criterion$Prediction_MSE)],
+    criterion = criterion
+  )
+}
+
+# Select congeners once per tissue, before excluding samples.
+prepare_tissue <- function(tissue) {
+  dat <- filter(raw_data, Tissue == tissue)
+  if (nrow(dat) < 3) stop(tissue, ": too few samples.")
+  if (anyNA(dat$Fish) || anyDuplicated(dat$Fish)) {
+    stop(tissue, ": Fish IDs must be present and unique.")
+  }
+
+  text <- lapply(dat[, 14:161], function(x) {
+    tolower(trimws(as.character(x)))
+  })
+  detection <- vapply(text, function(x) {
+    mean(!is.na(x) & x != "" &
+           !grepl("^n\\.?d\\.?$|^<", x)) * 100
+  }, numeric(1))
+
+  cleaned <- lapply(names(text), function(nm) {
+    x <- text[[nm]]
+    missing <- is.na(x) | x == "" | grepl("^n\\.?d\\.?$", x)
+    below <- !missing & grepl("^<", x)
+    x[missing] <- NA_character_
+    value <- suppressWarnings(as.numeric(sub("^<\\s*", "", x)))
+    if (any(!missing & !is.finite(value))) {
+      stop(tissue, " / ", nm, ": unrecognized values.")
+    }
+    value[below] <- value[below] / 2
+    value
+  })
+  names(cleaned) <- names(text)
+  X <- as.data.frame(cleaned)[, detection > 50, drop = FALSE]
+
+  if (any(as.matrix(X) <= 0, na.rm = TRUE)) {
+    warning(tissue, ": nonpositive values changed to NA.")
+  }
+  X[X <= 0] <- NA_real_
+  X <- log10(X)
+
+  usable <- vapply(X, function(x) {
+    sum(is.finite(x)) >= 3 &&
+      is.finite(sd(x, na.rm = TRUE)) && sd(x, na.rm = TRUE) > 0
+  }, logical(1))
+  X <- as.matrix(X[, usable, drop = FALSE])
+
+  if (ncol(X) < 2 || any(rowSums(!is.na(X)) == 0)) {
+    stop(tissue, ": insufficient usable concentrations.")
+  }
+
+  missingness <- data.frame(
+    Fish = dat$Fish, City = dat$City, Tissue = tissue,
+    Available_congeners = rowSums(!is.na(X)),
+    Missing_percent = 100 * rowMeans(is.na(X))
+  )
+  missingness$Excluded_in_sensitivity <- missingness$Missing_percent >= 50
+
+  list(dat = dat, X = X, missingness = missingness)
+}
+
+fit_pca <- function(prepared, tissue, restricted = FALSE) {
+  analysis <- if (restricted) "MissingLT50" else "Full"
+  label <- paste(tissue, analysis)
+  keep <- if (restricted) {
+    prepared$missingness$Missing_percent < 50
+  } else {
+    rep(TRUE, nrow(prepared$X))
+  }
+
+  dat <- prepared$dat[keep, , drop = FALSE]
+  X <- prepared$X[keep, , drop = FALSE]
+  if (nrow(X) < 3) stop(label, ": too few samples.")
+
+  usable <- apply(X, 2, function(x) {
+    sum(is.finite(x)) >= 3 &&
+      is.finite(sd(x, na.rm = TRUE)) && sd(x, na.rm = TRUE) > 0
+  })
+  if (!all(usable)) {
+    stop(label, ": exclusion makes some retained congeners unusable.")
+  }
+
+  cv <- NULL
+  ncp <- NA_integer_
+  complete <- X
+  if (anyNA(X)) {
+    cv <- select_ncp(X, label)
+    ncp <- cv$ncp
+    set.seed(123)
+    complete <- checked_impute(
+      X, ncp, 1e-6, paste(label, "final imputation")
+    )$completeObs
+  }
+  if (any(!is.finite(complete))) stop(label, ": invalid completed matrix.")
+
+  pca <- prcomp(complete, center = TRUE, scale. = TRUE)
+  variance <- 100 * pca$sdev^2 / sum(pca$sdev^2)
+  scores <- data.frame(
+    Fish = dat$Fish, City = dat$City, Tissue = tissue,
+    pca$x, row.names = NULL
+  )
+  loadings <- data.frame(
+    Compound = rownames(pca$rotation), pca$rotation, row.names = NULL
+  )
+  explained <- data.frame(
+    PC = paste0("PC", seq_along(variance)),
+    Explained_percent = variance,
+    Cumulative_percent = cumsum(variance)
+  )
+  importance <- data.frame(
+    Compound = rownames(pca$rotation),
+    Weighted_PC1_PC2 = rowSums(sweep(
+      pca$rotation[, 1:2, drop = FALSE]^2,
+      2, pca$sdev[1:2]^2, "*"
+    ))
+  ) %>% arrange(desc(Weighted_PC1_PC2))
+
+  plot <- ggplot(scores, aes(PC1, PC2, color = City)) +
+    geom_point(size = 3, alpha = 0.8) +
+    stat_ellipse(level = 0.95, linetype = "dashed") +
+    scale_color_manual(values = c(Salvador = "gold", Recife = "darkblue")) +
+    labs(
+      title = tissue,
+      subtitle = if (restricted) "Fish with <50% missing" else "All fish",
+      x = sprintf("PC1 (%.1f%%)", variance[1]),
+      y = sprintf("PC2 (%.1f%%)", variance[2])
+    ) +
+    theme_classic()
+
+  summary <- data.frame(
+    Tissue = tissue, Analysis = analysis,
+    Samples = nrow(X), Congeners = ncol(X),
+    Recife = sum(dat$City == "Recife"),
+    Salvador = sum(dat$City == "Salvador"),
+    Missing_percent = 100 * mean(is.na(X)),
+    Imputation_components = ncp,
+    PC1_percent = variance[1], PC2_percent = variance[2]
+  )
+
+  prefix <- file.path(out_dir, paste(tissue, analysis, sep = "_"))
+  tables <- list(
+    Scores = scores, Loadings = loadings, Explained_variance = explained,
+    Compound_importance = importance,
+    Sample_missingness = prepared$missingness[keep, , drop = FALSE]
+  )
+  if (!is.null(cv)) tables$Cross_validation <- cv$criterion
+  for (nm in names(tables)) {
+    write.csv(tables[[nm]], paste0(prefix, "_", nm, ".csv"),
+              row.names = FALSE)
+  }
+  for (ext in c("png", "pdf")) {
+    ggsave(paste0(prefix, ".", ext), plot = plot,
+           width = 7, height = 5, units = "in", dpi = 300, bg = "white")
+  }
+
+  result <- list(
+    pca = pca, scores = scores, loadings = loadings, variance = variance,
+    importance = importance, ncp = ncp, cv = cv, plot = plot,
+    summary = summary
+  )
+  saveRDS(result, paste0(prefix, ".rds"))
+  result
+}
+
+results <- summaries <- comparisons <- list()
+
+for (tissue in c("Muscle", "Liver")) {
+  prepared <- prepare_tissue(tissue)
+  write.csv(
+    prepared$missingness,
+    file.path(out_dir, paste0(tissue, "_Sample_exclusions.csv")),
+    row.names = FALSE
+  )
+
+  full <- fit_pca(prepared, tissue)
+  restricted <- fit_pca(prepared, tissue, restricted = TRUE)
+  results[[tissue]] <- list(full = full, restricted = restricted)
+  summaries[[tissue]] <- bind_rows(full$summary, restricted$summary)
+
+  a <- full$scores[
+    match(restricted$scores$Fish, full$scores$Fish),
+    c("PC1", "PC2"), drop = FALSE
+  ]
+  b <- restricted$scores[, c("PC1", "PC2"), drop = FALSE]
+  comparisons[[tissue]] <- data.frame(
+    Tissue = tissue,
+    Shared_samples = nrow(b),
+    PC1_PC2_distance_correlation = cor(
+      as.vector(dist(a)), as.vector(dist(b)), method = "spearman"
+    ),
+    Shared_top5_compounds = length(intersect(
+      head(full$importance$Compound, 5),
+      head(restricted$importance$Compound, 5)
+    ))
+  )
+}
+
+# Output folder
+out_dir <- "PCA_sensitivity"
+dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+
+# Save summary tables
+summary_table <- bind_rows(summaries)
+comparison_table <- bind_rows(comparisons)
+
+write.csv(
+  summary_table,
+  file.path(out_dir, "Analysis_summary.csv"),
+  row.names = FALSE
+)
+
+write.csv(
+  comparison_table,
+  file.path(out_dir, "Sensitivity_comparison.csv"),
+  row.names = FALSE
+)
+
+print(summary_table)
+print(comparison_table)
+
+# Restricted analyses for subsequent use
+muscle <- results$Muscle$restricted
+liver  <- results$Liver$restricted
+
+# Four figures
+plots <- list(
+  Muscle_All_fish = results$Muscle$full$plot,
+  Muscle_MissingLT50 = muscle$plot,
+  Liver_All_fish = results$Liver$full$plot,
+  Liver_MissingLT50 = liver$plot
+)
+
+# Save and display each figure
+for (nm in names(plots)) {
+  for (ext in c("png", "pdf")) {
+    ggsave(
+      filename = file.path(out_dir, paste0(nm, ".", ext)),
+      plot = plots[[nm]],
+      width = 7, height = 5, units = "in",
+      dpi = 300, bg = "white"
+    )
+  }
+
+  print(plots[[nm]])
+}
+
+# Show the folder location
+normalizePath(out_dir)
+```
+
+
+Looking at the specific congeners
+
+```{r}
+# Summarize and plot PCB homologues using quantified concentrations.
+
+# ============================================================
+# PCB HOMOLOG SERIES
+# ONLY VALUES QUANTIFIED ABOVE LOQ
+#
+# Rows 1–62
+# PCB congeners = columns 14:161
+#
+# nd      -> excluded
+# < LOQ   -> excluded
+# only values above LOQ are used
+# ============================================================
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+
+
+# ============================================================
+# 1. CREATE DATASET
+# ============================================================
+
+PCB_above_LOQ <- Compilado_Cavalas %>%
+  slice(1:62)
+
+
+# ============================================================
+# 2. CLEAN PCB CONGENER COLUMNS
+#
+# nd      -> NA
+# < LOQ   -> NA
+# values above LOQ -> numeric
+# ============================================================
+
+PCB_above_LOQ <- PCB_above_LOQ %>%
+  mutate(
+    across(
+      14:161,
+      ~ {
+        
+        x <- trimws(
+          tolower(
+            as.character(.x)
+          )
+        )
+        
+        # ND -> NA
+        x[x == "nd"] <- NA_character_
+        
+        # Values below LOQ -> NA
+        # Handles <0.32 and < 0.32
+        x[grepl("^<", x)] <- NA_character_
+        
+        # Blank values -> NA
+        x[x == ""] <- NA_character_
+        
+        # Convert remaining values to numeric
+        as.numeric(x)
+      }
+    )
+  )
+
+
+# ============================================================
+# 3. CALCULATE PCB HOMOLOG SUMS
+#
+# MonoCBs:   14–16
+# DiCBs:     17–25
+# TriCBs:    26–45
+# TetraCBs:  46–76
+# PentaCBs:  77–101
+# HexaCBs:   102–127
+# HeptaCBs:  128–147
+# OctaCBs:   148–157
+# NonaCBs:   158–160
+# DecaCB:    161
+#
+# If every congener in a homolog group is ND/<LOQ,
+# the homolog sum is set to NA rather than zero.
+# ============================================================
+
+PCB_above_LOQ <- PCB_above_LOQ %>%
+  mutate(
+    
+    Mono = if_else(
+      rowSums(!is.na(across(14:16))) == 0,
+      NA_real_,
+      rowSums(
+        across(14:16),
+        na.rm = TRUE
+      )
+    ),
+    
+    Di = if_else(
+      rowSums(!is.na(across(17:25))) == 0,
+      NA_real_,
+      rowSums(
+        across(17:25),
+        na.rm = TRUE
+      )
+    ),
+    
+    Tri = if_else(
+      rowSums(!is.na(across(26:45))) == 0,
+      NA_real_,
+      rowSums(
+        across(26:45),
+        na.rm = TRUE
+      )
+    ),
+    
+    Tetra = if_else(
+      rowSums(!is.na(across(46:76))) == 0,
+      NA_real_,
+      rowSums(
+        across(46:76),
+        na.rm = TRUE
+      )
+    ),
+    
+    Penta = if_else(
+      rowSums(!is.na(across(77:101))) == 0,
+      NA_real_,
+      rowSums(
+        across(77:101),
+        na.rm = TRUE
+      )
+    ),
+    
+    Hexa = if_else(
+      rowSums(!is.na(across(102:127))) == 0,
+      NA_real_,
+      rowSums(
+        across(102:127),
+        na.rm = TRUE
+      )
+    ),
+    
+    Hepta = if_else(
+      rowSums(!is.na(across(128:147))) == 0,
+      NA_real_,
+      rowSums(
+        across(128:147),
+        na.rm = TRUE
+      )
+    ),
+    
+    Octa = if_else(
+      rowSums(!is.na(across(148:157))) == 0,
+      NA_real_,
+      rowSums(
+        across(148:157),
+        na.rm = TRUE
+      )
+    ),
+    
+    Nona = if_else(
+      rowSums(!is.na(across(158:160))) == 0,
+      NA_real_,
+      rowSums(
+        across(158:160),
+        na.rm = TRUE
+      )
+    ),
+    
+    Deca = if_else(
+      is.na(.data[[names(PCB_above_LOQ)[161]]]),
+      NA_real_,
+      .data[[names(PCB_above_LOQ)[161]]]
+    )
+  )
+
+
+# ============================================================
+# 4. DEFINE HOMOLOG SERIES
+# ============================================================
+
+PCB_columns <- c(
+  "Mono",
+  "Di",
+  "Tri",
+  "Tetra",
+  "Penta",
+  "Hexa",
+  "Hepta",
+  "Octa",
+  "Nona",
+  "Deca"
+)
+
+
+# ============================================================
+# 5. CHECK HOMOLOG SUMS
+# ============================================================
+
+PCB_above_LOQ %>%
+    dplyr::select(
+    City,
+    Tissue,
+    all_of(PCB_columns)
+  ) %>%
+  head()
+
+
+# ============================================================
+# 6. CONVERT TO LONG FORMAT
+# ============================================================
+
+PCB_long <- PCB_above_LOQ %>%
+    dplyr::select(
+    City,
+    Tissue,
+    all_of(PCB_columns)
+  ) %>%
+  pivot_longer(
+    cols = all_of(PCB_columns),
+    names_to = "PCB",
+    values_to = "Concentration"
+  ) %>%
+  mutate(
+    
+    # Preserve homolog order
+    PCB = factor(
+      PCB,
+      levels = PCB_columns
+    ),
+    
+    City = factor(
+      City,
+      levels = c(
+        "Salvador",
+        "Recife"
+      )
+    ),
+    
+    Tissue = factor(
+      Tissue,
+      levels = c(
+        "Muscle",
+        "Liver"
+      )
+    )
+  )
+
+
+# ============================================================
+# 7. CHECK NUMBER OF QUANTIFIED SAMPLES
+# ============================================================
+
+PCB_detection_summary <- PCB_long %>%
+  group_by(
+    Tissue,
+    City,
+    PCB
+  ) %>%
+  summarise(
+    N_above_LOQ = sum(
+      !is.na(Concentration)
+    ),
+    .groups = "drop"
+  )
+
+PCB_detection_summary
+
+
+# ============================================================
+# 8. CALCULATE MEAN, SD, AND SE
+#
+# Only samples with at least one congener above LOQ
+# in that homolog group contribute.
+# ============================================================
+
+PCB_summary <- PCB_long %>%
+  group_by(
+    Tissue,
+    City,
+    PCB
+  ) %>%
+  summarise(
+    
+    N = sum(
+      !is.na(Concentration)
+    ),
+    
+    Mean = ifelse(
+      N > 0,
+      mean(
+        Concentration,
+        na.rm = TRUE
+      ),
+      NA_real_
+    ),
+    
+    SD = ifelse(
+      N > 1,
+      sd(
+        Concentration,
+        na.rm = TRUE
+      ),
+      NA_real_
+    ),
+    
+    SE = ifelse(
+      N > 1,
+      SD / sqrt(N),
+      NA_real_
+    ),
+    
+    .groups = "drop"
+  )
+
+PCB_summary
+
+
+# ============================================================
+# 9. FUNCTION TO PLOT HOMOLOG SERIES BY TISSUE
+# ============================================================
+
+plot_PCB_by_tissue <- function(tissue_name) {
+  
+  ggplot(
+    PCB_summary %>%
+      filter(
+        Tissue == tissue_name
+      ),
+    
+    aes(
+      x = PCB,
+      y = Mean,
+      fill = City
+    )
+  ) +
+    
+    geom_col(
+      position = position_dodge(
+        width = 0.80
+      ),
+      width = 0.70,
+      color = "black",
+      linewidth = 0.4,
+      na.rm = TRUE
+    ) +
+    
+    geom_errorbar(
+      aes(
+        ymin = pmax(
+          Mean - SE,
+          0
+        ),
+        ymax = Mean + SE
+      ),
+      position = position_dodge(
+        width = 0.80
+      ),
+      width = 0.18,
+      linewidth = 0.7,
+      na.rm = TRUE
+    ) +
+    
+    scale_fill_manual(
+      values = c(
+        "Salvador" = "gold",
+        "Recife" = "darkblue"
+      )
+    ) +
+    
+    labs(
+      x = "PCB Homolog Series",
+      y = "Concentration (ng/g, dw)",
+      fill = "City"
+    ) +
+    
+    theme_classic() +
+    
+    theme(
+      text = element_text(
+        color = "black"
+      ),
+      
+      axis.text.x = element_text(
+        color = "black",
+        size = 8,
+        angle = 0,
+        hjust = 0.5,
+#          margin = margin(t = 10)
+      ),
+      
+      axis.text.y = element_text(
+        color = "black",
+        size = 10
+      ),
+      
+      axis.title = element_text(
+        color = "black",
+        size = 11
+      ),
+      
+      legend.text = element_text(
+        color = "black",
+        size = 10
+      ),
+      
+      legend.title = element_text(
+        color = "black",
+        size = 11
+      ),
+      
+      panel.border = element_rect(
+        color = "black",
+        fill = NA,
+        linewidth = 1
+      ),
+      
+      axis.line = element_line(
+        color = "black"
+      ),
+      
+      axis.ticks = element_line(
+        color = "black"
+      )
+    )
+}
+
+
+# ============================================================
+# 10. MUSCLE FIGURE
+# ============================================================
+
+Muscle_PCB <- plot_PCB_by_tissue(
+  "Muscle"
+)
+
+Muscle_PCB
+
+
+# ============================================================
+# 11. LIVER FIGURE
+# ============================================================
+
+Liver_PCB <- plot_PCB_by_tissue(
+  "Liver"
+)
+
+Liver_PCB
+
+
+# ============================================================
+# 12. OPTIONAL: SAVE FIGURES
+# ============================================================
+
+ggsave(
+  "PCB_homologs_Muscle_above_LOQ.png",
+  plot = Muscle_PCB,
+  width = 8,
+  height = 5,
+  dpi = 600
+)
+
+ggsave(
+  "PCB_homologs_Liver_above_LOQ.png",
+  plot = Liver_PCB,
+  width = 8,
+  height = 5,
+  dpi = 600
+)
+
+
+```
+Same as above, but with LOQ replaced by 1/2LOQ to run stats
+```{r}
+# Use LOQ/2 substitutions for the homologue statistical comparisons.
+
+# ============================================================
+# PCB HOMOLOG SERIES - STATISTICAL ANALYSIS
+#
+# Rows 1–62
+# PCB congeners = columns 14:161
+#
+# nd      -> NA
+# < LOQ   -> LOQ/2
+# values above LOQ -> numeric
+#
+# Goal:
+# Compare Recife vs Salvador for each PCB homolog group,
+# separately for Muscle and Liver.
+# ============================================================
+
+library(dplyr)
+library(tidyr)
+library(rstatix)
+
+
+# ============================================================
+# 1. CREATE STATISTICAL DATASET
+# ============================================================
+
+PCB_stats <- Compilado_Cavalas %>%
+  slice(1:62)
+
+
+# ============================================================
+# 2. CLEAN PCB CONGENER COLUMNS
+#
+# nd      -> NA
+# < LOQ   -> LOQ/2
+# values above LOQ -> numeric
+#
+# Examples:
+# <0.32   -> 0.16
+# < 0.32  -> 0.16
+# 0.84    -> 0.84
+# nd      -> NA
+# ============================================================
+
+PCB_stats <- PCB_stats %>%
+  mutate(
+    across(
+      14:161,
+      ~ {
+
+        x <- trimws(
+          tolower(
+            as.character(.x)
+          )
+        )
+
+        # Blank values -> NA
+        x[x == ""] <- NA_character_
+
+        # ND -> NA
+        x[x == "nd"] <- NA_character_
+
+        # Identify <LOQ values
+        below_loq <- grepl("^<", x)
+
+        # Extract numerical LOQ and replace with LOQ/2
+        x[below_loq] <- as.character(
+          as.numeric(
+            trimws(
+              sub("^<", "", x[below_loq])
+            )
+          ) / 2
+        )
+
+        # Convert remaining values to numeric
+        as.numeric(x)
+      }
+    )
+  )
+
+
+# ============================================================
+# 3. CALCULATE PCB HOMOLOG SUMS
+#
+# MonoCBs:   14–16
+# DiCBs:     17–25
+# TriCBs:    26–45
+# TetraCBs:  46–76
+# PentaCBs:  77–101
+# HexaCBs:   102–127
+# HeptaCBs:  128–147
+# OctaCBs:   148–157
+# NonaCBs:   158–160
+# DecaCB:    161
+#
+# If all congeners in a homolog group are ND,
+# homolog sum = NA.
+#
+# <LOQ values contribute LOQ/2 to the sum.
+# ============================================================
+
+PCB_stats <- PCB_stats %>%
+  mutate(
+
+    Mono = if_else(
+      rowSums(!is.na(across(14:16))) == 0,
+      NA_real_,
+      rowSums(
+        across(14:16),
+        na.rm = TRUE
+      )
+    ),
+
+    Di = if_else(
+      rowSums(!is.na(across(17:25))) == 0,
+      NA_real_,
+      rowSums(
+        across(17:25),
+        na.rm = TRUE
+      )
+    ),
+
+    Tri = if_else(
+      rowSums(!is.na(across(26:45))) == 0,
+      NA_real_,
+      rowSums(
+        across(26:45),
+        na.rm = TRUE
+      )
+    ),
+
+    Tetra = if_else(
+      rowSums(!is.na(across(46:76))) == 0,
+      NA_real_,
+      rowSums(
+        across(46:76),
+        na.rm = TRUE
+      )
+    ),
+
+    Penta = if_else(
+      rowSums(!is.na(across(77:101))) == 0,
+      NA_real_,
+      rowSums(
+        across(77:101),
+        na.rm = TRUE
+      )
+    ),
+
+    Hexa = if_else(
+      rowSums(!is.na(across(102:127))) == 0,
+      NA_real_,
+      rowSums(
+        across(102:127),
+        na.rm = TRUE
+      )
+    ),
+
+    Hepta = if_else(
+      rowSums(!is.na(across(128:147))) == 0,
+      NA_real_,
+      rowSums(
+        across(128:147),
+        na.rm = TRUE
+      )
+    ),
+
+    Octa = if_else(
+      rowSums(!is.na(across(148:157))) == 0,
+      NA_real_,
+      rowSums(
+        across(148:157),
+        na.rm = TRUE
+      )
+    ),
+
+    Nona = if_else(
+      rowSums(!is.na(across(158:160))) == 0,
+      NA_real_,
+      rowSums(
+        across(158:160),
+        na.rm = TRUE
+      )
+    ),
+
+    Deca = if_else(
+      is.na(.data[[names(PCB_stats)[161]]]),
+      NA_real_,
+      .data[[names(PCB_stats)[161]]]
+    )
+  )
+
+
+# ============================================================
+# 4. DEFINE HOMOLOG SERIES
+# ============================================================
+
+PCB_columns <- c(
+  "Mono",
+  "Di",
+  "Tri",
+  "Tetra",
+  "Penta",
+  "Hexa",
+  "Hepta",
+  "Octa",
+  "Nona",
+  "Deca"
+)
+
+
+# ============================================================
+# 5. CHECK HOMOLOG SUMS
+# ============================================================
+
+PCB_stats %>%
+  dplyr::select(
+    City,
+    Tissue,
+    all_of(PCB_columns)
+  ) %>%
+  head()
+
+
+# ============================================================
+# 6. CONVERT TO LONG FORMAT
+# ============================================================
+
+PCB_long_stats <- PCB_stats %>%
+  dplyr::select(
+    City,
+    Tissue,
+    all_of(PCB_columns)
+  ) %>%
+  pivot_longer(
+    cols = all_of(PCB_columns),
+    names_to = "PCB",
+    values_to = "Concentration"
+  ) %>%
+  mutate(
+
+    PCB = factor(
+      PCB,
+      levels = PCB_columns
+    ),
+
+    City = factor(
+      City,
+      levels = c(
+        "Salvador",
+        "Recife"
+      )
+    ),
+
+    Tissue = factor(
+      Tissue,
+      levels = c(
+        "Muscle",
+        "Liver"
+      )
+    )
+  )
+
+
+# ============================================================
+# 7. SAMPLE SIZE / AVAILABLE VALUES
+# ============================================================
+
+PCB_stats_N <- PCB_long_stats %>%
+  group_by(
+    Tissue,
+    City,
+    PCB
+  ) %>%
+  summarise(
+    N = sum(!is.na(Concentration)),
+    .groups = "drop"
+  )
+
+PCB_stats_N
+
+
+# ============================================================
+# 8. DESCRIPTIVE STATISTICS FOR STATISTICAL DATASET
+#
+# Useful for checking distributions.
+# These include LOQ/2 substitutions.
+# ============================================================
+
+PCB_stats_descriptive <- PCB_long_stats %>%
+  group_by(
+    Tissue,
+    City,
+    PCB
+  ) %>%
+  summarise(
+
+    N = sum(!is.na(Concentration)),
+
+    Mean = mean(
+      Concentration,
+      na.rm = TRUE
+    ),
+
+    SD = sd(
+      Concentration,
+      na.rm = TRUE
+    ),
+
+    SE = SD / sqrt(N),
+
+    Median = median(
+      Concentration,
+      na.rm = TRUE
+    ),
+
+    Min = min(
+      Concentration,
+      na.rm = TRUE
+    ),
+
+    Max = max(
+      Concentration,
+      na.rm = TRUE
+    ),
+
+    .groups = "drop"
+  )
+
+PCB_stats_descriptive
+
+
+# ============================================================
+# 9. SHAPIRO-WILK NORMALITY TEST
+#
+# Only groups with:
+# >= 3 observations
+# and >1 unique value
+# ============================================================
+
+PCB_homolog_normality <- PCB_long_stats %>%
+  group_by(
+    Tissue,
+    PCB,
+    City
+  ) %>%
+  filter(
+    sum(!is.na(Concentration)) >= 3,
+    n_distinct(
+      Concentration[!is.na(Concentration)]
+    ) > 1
+  ) %>%
+  shapiro_test(
+    Concentration
+  ) %>%
+  ungroup()
+
+PCB_homolog_normality
+
+
+# ============================================================
+# 10. WILCOXON RANK-SUM TEST
+#
+# Recife vs Salvador
+# Separately for every homolog and tissue
+# ============================================================
+
+PCB_homolog_city_test <- PCB_long_stats %>%
+  group_by(
+    Tissue,
+    PCB
+  ) %>%
+
+  # Keep comparisons where both cities have data
+  filter(
+    n_distinct(
+      City[!is.na(Concentration)]
+    ) == 2
+  ) %>%
+
+  wilcox_test(
+    Concentration ~ City,
+    exact = FALSE
+  ) %>%
+
+  ungroup()
+
+PCB_homolog_city_test
+
+
+# ============================================================
+# 11. FDR CORRECTION
+#
+# Correct the 10 homolog comparisons separately
+# within Muscle and Liver.
+#
+# Benjamini-Hochberg FDR
+# ============================================================
+
+PCB_homolog_city_test_FDR <- PCB_homolog_city_test %>%
+  group_by(
+    Tissue
+  ) %>%
+
+  adjust_pvalue(
+    method = "BH"
+  ) %>%
+
+  add_significance(
+    p.col = "p.adj"
+  ) %>%
+
+  ungroup()
+
+PCB_homolog_city_test_FDR
+
+
+# ============================================================
+# 12. CLEAN RESULTS TABLE
+# ============================================================
+
+PCB_homolog_results <- PCB_homolog_city_test_FDR %>%
+  dplyr::select(
+    Tissue,
+    PCB,
+    group1,
+    group2,
+    n1,
+    n2,
+    statistic,
+    p,
+    p.adj,
+    p.adj.signif
+  )
+
+PCB_homolog_results
+
+
+# ============================================================
+# 13. SHOW ONLY SIGNIFICANT RESULTS
+# FDR-adjusted p < 0.05
+# ============================================================
+
+PCB_homolog_significant <- PCB_homolog_results %>%
+  filter(
+    p.adj < 0.05
+  )
+
+PCB_homolog_significant
+
+
+
+```
+
+```{r}
+
+library(dplyr)
+library(flextable)
+
+# ============================================================
+# 1. CREATE DATASET FOR TABLE
+# Only quantified concentrations (>LOQ) included in OC sums
+#
+# PCBs       = columns 14:161
+# Chlordanes = columns 162:163
+# DDTs       = columns 164:169
+# ============================================================
+
+Cavala_table_data <- Compilado_Cavalas %>%
+  slice(1:62)
+
+
+# ============================================================
+# 2. CLEAN INDIVIDUAL OC CONCENTRATIONS
+#
+# nd     -> NA
+# <LOQ   -> NA
+# >LOQ   -> numeric
+# ============================================================
+
+Cavala_table_data <- Cavala_table_data %>%
+  mutate(
+    across(
+      14:169,
+      ~ {
+        x <- trimws(tolower(as.character(.x)))
+
+        # ND -> NA
+        x[x == "nd"] <- NA_character_
+
+        # <LOQ -> NA
+        x[grepl("^<", x)] <- NA_character_
+
+        # Blank -> NA
+        x[x == ""] <- NA_character_
+
+        # Convert remaining values to numeric
+        as.numeric(x)
+      }
+    )
+  )
+
+
+# ============================================================
+# 3. RECALCULATE SUMS USING ONLY VALUES >LOQ
+#
+# If ALL compounds in a group are ND/<LOQ,
+# the sum is NA rather than zero.
+# ============================================================
+
+Cavala_table_data <- Cavala_table_data %>%
+  mutate(
+
+    SumPCBs = if_else(
+      rowSums(!is.na(across(14:161))) == 0,
+      NA_real_,
+      rowSums(
+        across(14:161),
+        na.rm = TRUE
+      )
+    ),
+
+    SumChls = if_else(
+      rowSums(!is.na(across(162:163))) == 0,
+      NA_real_,
+      rowSums(
+        across(162:163),
+        na.rm = TRUE
+      )
+    ),
+
+    SumDDTs = if_else(
+      rowSums(!is.na(across(164:169))) == 0,
+      NA_real_,
+      rowSums(
+        across(164:169),
+        na.rm = TRUE
+      )
+    )
+  )
+
+
+# ============================================================
+# 4. VARIABLES FOR SUMMARY TABLE
+# ============================================================
+
+vars <- c(
+  "Age",
+  "Weight (g)",
+  "Length (cm)",
+  "SumPCBs",
+  "SumDDTs",
+  "SumChls"
+)
+
+
+# ============================================================
+# 5. CREATE SUMMARY TABLE
+# ============================================================
+
+Summary_Table_Cavala <- Cavala_table_data %>%
+  filter(
+    City %in% c("Salvador", "Recife"),
+    Sex %in% c("M", "F"),
+    Tissue %in% c("Liver", "Muscle")
+  ) %>%
+mutate(
+    Sex = recode(
+      Sex,
+      "M" = "Male",
+      "F" = "Female"
+    ),
+
+    City = factor(
+      City,
+      levels = c("Salvador", "Recife")
+    ),
+
+    Sex = factor(
+      Sex,
+      levels = c("Male", "Female")
+    ),
+
+    Tissue = factor(
+      Tissue,
+      levels = c("Liver", "Muscle")
+    )
+  ) %>%
+  group_by(
+    City,
+    Sex,
+    Tissue
+  ) %>%
+  summarise(
+    across(
+      all_of(vars),
+      ~ {
+        n_valid <- sum(!is.na(.x))
+
+        mean_value <- if (n_valid > 0) {
+          mean(.x, na.rm = TRUE)
+        } else {
+          NA_real_
+        }
+
+        se_value <- if (n_valid > 1) {
+          sd(.x, na.rm = TRUE) / sqrt(n_valid)
+        } else {
+          NA_real_
+        }
+
+        if (n_valid > 1) {
+          sprintf(
+            "%.2f ± %.2f",
+            mean_value,
+            se_value
+          )
+        } else if (n_valid == 1) {
+          sprintf(
+            "%.2f",
+            mean_value
+          )
+        } else {
+          "ND"
+        }
+      }
+    ),
+    .groups = "drop"
+  ) %>%
+  arrange(
+    City,
+    Sex,
+    Tissue
+  )
+
+Summary_Table_Cavala
+
+
+# ============================================================
+# 6. CREATE MANUSCRIPT TABLE
+# ============================================================
+
+Manuscript_Table_Sumary <- flextable(
+  Summary_Table_Cavala
+) %>%
+
+  set_header_labels(
+    City = "City",
+    Sex = "Sex",
+    Tissue = "Tissue",
+    Age = "Age",
+    `Weight (g)` = "Weight (g)",
+    `Length (cm)` = "Length (cm)",
+    SumPCBs = "ΣPCBs",
+    SumDDTs = "ΣDDTs",
+    SumChls = "ΣChlordanes"
+  ) %>%
+
+  # Merge repeated City and Sex labels vertically
+  merge_v(
+    j = c("City", "Sex")
+  ) %>%
+
+  # Center merged labels vertically
+  valign(
+    j = c("City", "Sex"),
+    valign = "center"
+  ) %>%
+
+  # Align text
+  align(
+    j = c("City", "Sex", "Tissue"),
+    align = "left",
+    part = "all"
+  ) %>%
+
+  align(
+    j = vars,
+    align = "center",
+    part = "all"
+  ) %>%
+
+  # Manuscript-style formatting
+  theme_booktabs() %>%
+
+  bold(
+    part = "header"
+  ) %>%
+
+  fontsize(
+    size = 10,
+    part = "all"
+  ) %>%
+
+  autofit() %>%
+
+  add_footer_lines(
+    values = paste0(
+      "Values are presented as mean ± SE. ",
+      "Only concentrations quantified above the LOQ were included ",
+      "in contaminant sums."
+    )
+  )
+
+
+Manuscript_Table_Sumary
+
+```
+
+
+```{r}
+##########Table all together #########
+
+
+library(dplyr)
+
+# Variables to summarize
+vars <- c(
+  "Age",
+  "Weight (g)",
+  "Length (cm)",
+  "SumPCBs",
+  "SumDDTs",
+  "SumChls"
+)
+
+# Create grouping variable
+Summary_data <- Compilado_Cavalas %>%
+  mutate(
+    Group = Tissue
+  )
+
+# Add the "All" group
+Summary_all <- Summary_data %>%
+  mutate(Group = "All")
+
+Summary_data <- bind_rows(
+  Summary_all,
+  Summary_data
+)
+
+# Set desired row order
+Summary_data$Group <- factor(
+  Summary_data$Group,
+  levels = c(
+    "All",
+    "Muscle",
+    "Liver"
+  )
+)
+
+# Create summary table
+Summary_Table <- Summary_data %>%
+  group_by(Group) %>%
+  summarise(
+    
+    N = n(),
+    
+    across(
+      all_of(vars),
+      ~{
+        
+        n_valid <- sum(!is.na(.x))
+        
+        mean_value <- mean(
+          .x,
+          na.rm = TRUE
+        )
+        
+        se_value <- if (n_valid > 1) {
+          sd(.x, na.rm = TRUE) / sqrt(n_valid)
+        } else {
+          NA_real_
+        }
+        
+        sprintf(
+          "%.2f ± %.2f",
+          mean_value,
+          se_value
+        )
+        
+      }
+    ),
+    
+    .groups = "drop"
+  )
+
+Summary_Table
+
+write.csv(
+  Summary_Table,
+  "Summary_Table_All_Muscle_Liver.csv",
+  row.names = FALSE
+)
+```
+
+
+
+```{r}
+
+library(dplyr)
+library(rstatix)
+library(ggplot2)
+
+# ============================================================
+# 1. PREPARE DATA
+# <LOQ = 1/2 LOQ for statistical analysis
+# ND = NA
+# ============================================================
+
+PCB_sex <- Compilado_Cavalas[1:62, ] %>%
+  
+  # Clean individual PCB congeners first
+  mutate(
+    across(
+      14:161,
+      ~ {
+        x <- trimws(
+          tolower(
+            as.character(.x)
+          )
+        )
+
+        # ND -> NA
+        x[x %in% c(
+          "nd",
+          "n.d.",
+          "n.d",
+          ""
+        )] <- NA_character_
+
+        # Identify <LOQ values
+        # Handles both <0.32 and < 0.32
+        is_loq <- grepl("^<", x)
+
+        # Replace <LOQ with 1/2 of the compound-specific LOQ
+        x[is_loq] <- as.character(
+          as.numeric(
+            trimws(
+              sub("^<", "", x[is_loq])
+            )
+          ) / 2
+        )
+
+        # Convert to numeric
+        as.numeric(x)
+      }
+    )
+  ) %>%
+
+  # Recalculate SumPCBs after LOQ substitution
+  mutate(
+    SumPCBs = rowSums(
+      across(14:161),
+      na.rm = TRUE
+    )
+  ) %>%
+
+  # Select samples for sex comparison
+  filter(
+    City %in% c("Salvador", "Recife"),
+    Tissue %in% c("Muscle", "Liver"),
+    Sex %in% c("M", "F")
+  ) %>%
+
+  # Rename sex
+  mutate(
+    Sex = ifelse(
+      Sex == "F",
+      "Female",
+      "Male"
+    )
+  )
+
+# ============================================================
+# 2. CHECK SAMPLE SIZES
+# ============================================================
+
+PCB_sex %>%
+  count(
+    City,
+    Tissue,
+    Sex
+  )
+
+
+# ============================================================
+# 3. MALE vs FEMALE - OVERALL
+# Muscle and Liver separately
+# ============================================================
+
+PCB_sex_overall <- PCB_sex %>%
+  group_by(Tissue) %>%
+  wilcox_test(
+    SumPCBs ~ Sex,
+    exact = FALSE
+  )
+
+PCB_sex_overall
+
+
+# ============================================================
+# 4. MALE vs FEMALE BY CITY
+# Muscle and Liver separately
+# ============================================================
+
+PCB_sex_city <- PCB_sex %>%
+  group_by(
+    City,
+    Tissue
+  ) %>%
+  wilcox_test(
+    SumPCBs ~ Sex,
+    exact = FALSE
+  )
+
+PCB_sex_city
+
+
+# ============================================================
+# 5. PLOT
+# ============================================================
+
+PCB_sex_plot <- ggplot(
+  PCB_sex,
+  aes(
+    x = Sex,
+    y = SumPCBs,
+    fill = Sex
+  )
+) +
+  geom_boxplot(
+    outlier.shape = NA,
+    alpha = 0.4
+  ) +
+  geom_jitter(
+    width = 0.1,
+    size = 2
+  ) +
+  facet_grid(
+    Tissue ~ City,
+    scales = "free_y"
+  ) +
+  labs(
+    x = NULL,
+    y = "SumPCBs (ng/g, dw)"
+  ) +
+  theme_classic() +
+  theme(
+    legend.position = "none"
+  )
+
+PCB_sex_plot
+
+ggsave("PCB_sex_plot.png", plot= PCB_sex_plot, width = 10, height = 6, dpi = 300)
+```
+
+DDT concentrations between males and females
+```{r}
+# Compare DDT concentrations between sexes within the existing groups.
+
+library(dplyr)
+library(rstatix)
+library(ggplot2)
+
+# ============================================================
+# 1. PREPARE DATA
+# <LOQ = 1/2 LOQ for statistical analysis
+# ND = NA
+# DDTs = columns 164:169
+# ============================================================
+
+DDT_sex <- Compilado_Cavalas[1:62, ] %>%
+  
+  # Clean individual DDT compounds first
+  mutate(
+    across(
+      164:169,
+      ~ {
+        x <- trimws(
+          tolower(
+            as.character(.x)
+          )
+        )
+
+        # ND -> NA
+        x[x %in% c(
+          "nd",
+          "n.d.",
+          "n.d",
+          ""
+        )] <- NA_character_
+
+        # Identify <LOQ values
+        # Handles both <0.32 and < 0.32
+        is_loq <- grepl("^<", x)
+
+        # Replace <LOQ with 1/2 of compound-specific LOQ
+        x[is_loq] <- as.character(
+          as.numeric(
+            trimws(
+              sub("^<", "", x[is_loq])
+            )
+          ) / 2
+        )
+
+        # Convert to numeric
+        as.numeric(x)
+      }
+    )
+  ) %>%
+
+  # Recalculate SumDDTs after LOQ substitution
+  mutate(
+    SumDDTs = rowSums(
+      across(164:169),
+      na.rm = TRUE
+    )
+  ) %>%
+
+  # Select samples for sex comparison
+  filter(
+    City %in% c("Salvador", "Recife"),
+    Tissue %in% c("Muscle", "Liver"),
+    Sex %in% c("M", "F")
+  ) %>%
+
+  # Rename sex
+  mutate(
+    Sex = ifelse(
+      Sex == "F",
+      "Female",
+      "Male"
+    )
+  )
+
+# ============================================================
+# 2. CHECK SAMPLE SIZES
+# ============================================================
+
+DDT_sex %>%
+  count(
+    City,
+    Tissue,
+    Sex
+  )
+
+
+# ============================================================
+# 3. MALE vs FEMALE - OVERALL
+# Muscle and Liver separately
+# ============================================================
+
+DDT_sex_overall <- DDT_sex %>%
+  group_by(Tissue) %>%
+  wilcox_test(
+    SumDDTs ~ Sex,
+    exact = FALSE
+  )
+
+DDT_sex_overall
+
+
+# ============================================================
+# 4. MALE vs FEMALE BY CITY
+# Muscle and Liver separately
+# ============================================================
+
+DDT_sex_city <- DDT_sex %>%
+  group_by(
+    City,
+    Tissue
+  ) %>%
+  wilcox_test(
+    SumDDTs ~ Sex,
+    exact = FALSE
+  )
+
+DDT_sex_city
+
+
+# ============================================================
+# 5. PLOT
+# ============================================================
+
+DDT_sex_plot <- ggplot(
+  DDT_sex,
+  aes(
+    x = Sex,
+    y = SumDDTs,
+    fill = City
+  )
+) +
+  
+  geom_boxplot(
+    outlier.shape = NA,
+    alpha = 0.5,
+    color = "black"
+  ) +
+  
+  geom_jitter(
+    aes(color = City),
+    width = 0.1,
+    size = 2,
+    alpha = 0.8
+  ) +
+  
+  facet_grid(
+    Tissue ~ City,
+    scales = "free_y"
+  ) +
+  
+  scale_fill_manual(
+    values = c(
+      "Recife" = "darkblue",
+      "Salvador" = "gold"
+    )
+  ) +
+  
+  scale_color_manual(
+    values = c(
+      "Recife" = "darkblue",
+      "Salvador" = "#B8860B"
+    )
+  ) +
+  
+  labs(
+    x = NULL,
+    y = expression(Sigma*"DDTs (ng/g, dw)")
+  ) +
+  
+  theme_classic() +
+  
+  theme(
+    legend.position = "none",
+    
+    strip.background = element_blank(),
+    
+    strip.text = element_text(
+      color = "black",
+      size = 11
+    ),
+    
+    axis.text = element_text(
+      color = "black"
+    ),
+    
+    axis.title = element_text(
+      color = "black"
+    ),
+    
+    panel.border = element_rect(
+      color = "black",
+      fill = NA,
+      linewidth = 0.8
+    )
+  )
+
+DDT_sex_plot
+
+
+# ============================================================
+# 6. SAVE
+# ============================================================
+
+ggsave(
+  "DDT_sex_plot.png",
+  plot = DDT_sex_plot,
+  width = 10,
+  height = 6,
+  dpi = 300
+)
+```
+DDT plots ### come back to check the missing values
+
+```{r}
+
+# ============================================================
+# DDT RELATIVE COMPOSITION
+# Only concentrations > LOQ
+# Rows 1–62
+# DDTs = columns 164:169
+# ============================================================
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+
+
+# ============================================================
+# 1. IDENTIFY DDT COLUMNS
+# ============================================================
+
+DDT_columns <- names(Compilado_Cavalas)[164:169]
+
+DDT_columns
+
+
+# ============================================================
+# 2. CLEAN DDT DATA
+# ND and <LOQ are excluded
+# ============================================================
+
+DDT_data <- Compilado_Cavalas[1:62, ] %>%
+    dplyr::select(
+    City,
+    Tissue,
+    all_of(DDT_columns)
+  ) %>%
+  filter(
+    City %in% c("Salvador", "Recife"),
+    Tissue %in% c("Muscle", "Liver")
+  ) %>%
+  mutate(
+    across(
+      all_of(DDT_columns),
+      ~ {
+        x <- trimws(
+          tolower(
+            as.character(.x)
+          )
+        )
+
+        # ND -> NA
+        x[x %in% c(
+          "nd",
+          "n.d.",
+          "n.d",
+          ""
+        )] <- NA_character_
+
+        # <LOQ -> NA
+        x[grepl("^<", x)] <- NA_character_
+
+        # Convert quantified values to numeric
+        as.numeric(x)
+      }
+    )
+  )
+
+
+# ============================================================
+# 3. CONVERT TO LONG FORMAT
+# ============================================================
+
+DDT_long <- DDT_data %>%
+  pivot_longer(
+    cols = all_of(DDT_columns),
+    names_to = "DDT",
+    values_to = "Concentration"
+  )
+
+
+# ============================================================
+# 4. CALCULATE MEAN CONCENTRATION
+# City x Tissue x DDT
+# Only values >LOQ
+# ============================================================
+
+DDT_mean <- DDT_long %>%
+  group_by(
+    City,
+    Tissue,
+    DDT
+  ) %>%
+  summarise(
+    N = sum(!is.na(Concentration)),
+
+    Mean = ifelse(
+      N > 0,
+      mean(
+        Concentration,
+        na.rm = TRUE
+      ),
+      NA_real_
+    ),
+
+    .groups = "drop"
+  )
+
+# ============================================================
+# 5. CHECK DATA USED FOR COMPOSITION
+# ============================================================
+
+DDT_mean %>%
+  group_by(City, Tissue) %>%
+  summarise(
+    Total_mean = sum(Mean, na.rm = TRUE),
+    N_compounds = sum(!is.na(Mean)),
+    .groups = "drop"
+  )
+
+#========================================================
+# 6. HORIZONTAL RELATIVE COMPOSITION PLOT
+# Force each bar to sum to 100%
+# ============================================================
+
+DDT_colors <- c(
+  "opDDT" = "#7A7A7A",
+  "ppDDT" = "#FFD700",
+  "opDDD" = "#4C9F9A",
+  "ppDDD" = "#8B1A1A",
+  "opDDE" = "#6B8EBC",
+  "ppDDE" = "#001F5B"
+)
+
+DDT_labels <- c(
+  "opDDT" = "o,p'-DDT",
+  "ppDDT" = "p,p'-DDT",
+  "opDDD" = "o,p'-DDD",
+  "ppDDD" = "p,p'-DDD",
+  "opDDE" = "o,p'-DDE",
+  "ppDDE" = "p,p'-DDE"
+)
+
+DDT_composition_plot <- ggplot(
+  DDT_relative %>%
+    filter(!is.na(Mean)),
+  aes(
+    x = Group,
+    y = Mean,
+    fill = DDT
+  )
+) +
+
+  geom_col(
+    position = "fill",
+    width = 0.50,
+    color = "black",
+    linewidth = 0.25
+  ) +
+
+  scale_fill_manual(
+    values = DDT_colors,
+    labels = DDT_labels,
+    drop = FALSE
+  ) +
+
+  scale_y_continuous(
+    labels = scales::label_percent(
+      accuracy = 1
+    ),
+    breaks = seq(
+      0,
+      1,
+      by = 0.2
+    ),
+    expand = c(0, 0)
+  ) +
+
+  labs(
+    x = NULL,
+    y = "Relative composition (%)",
+    fill = "DDT compound"
+  ) +
+
+  coord_flip() +
+
+  theme_classic() +
+
+  theme(
+    text = element_text(
+      color = "black"
+    ),
+
+    axis.text.x = element_text(
+      color = "black",
+      size = 10
+    ),
+
+    axis.text.y = element_text(
+      color = "black",
+      size = 10
+    ),
+
+    axis.title.x = element_text(
+      color = "black",
+      size = 11
+    ),
+
+    legend.position = "right",
+
+    legend.title = element_text(
+      face = "bold"
+    ),
+
+    panel.border = element_rect(
+      color = "black",
+      fill = NA,
+      linewidth = 0.6
+    )
+  )
+
+DDT_composition_plot
+
+ggsave("DDT_composition_plot.png", plot= DDT_composition_plot, width = 10, height = 6, dpi = 300)
+```
+
+new DDT figure
+```{r}
+# Plot mean specimen-level DDT composition using the original figure settings.
+# ============================================================
+# MEAN INDIVIDUAL DDT COMPOSITION
+#
+# Each fish is converted to % composition first.
+# Then percentages are averaged within City x Tissue.
+#
+# Rules:
+# ND      -> NA
+# <LOQ    -> NA
+# >LOQ    -> numeric
+# ============================================================
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+
+
+# ============================================================
+# 1. IDENTIFY DDT COLUMNS
+# ============================================================
+
+DDT_columns <- names(Compilado_Cavalas)[164:169]
+
+DDT_columns
+
+
+# ============================================================
+# 2. PREPARE AND CLEAN DATA
+# Keep an individual fish identifier
+# ============================================================
+
+DDT_individual <- Compilado_Cavalas[1:62, ] %>%
+  dplyr::select(
+    Fish,
+    City,
+    Tissue,
+    all_of(DDT_columns)
+  ) %>%
+  filter(
+    City %in% c("Salvador", "Recife"),
+    Tissue %in% c("Muscle", "Liver")
+  ) %>%
+  mutate(
+    across(
+      all_of(DDT_columns),
+      ~ {
+        x <- trimws(
+          tolower(
+            as.character(.x)
+          )
+        )
+
+        # ND -> NA
+        x[x %in% c(
+          "nd",
+          "n.d.",
+          "n.d",
+          ""
+        )] <- NA_character_
+
+        # <LOQ -> NA
+        x[grepl("^<", x)] <- NA_character_
+
+        # quantified values -> numeric
+        as.numeric(x)
+      }
+    )
+  )
+
+
+# ============================================================
+# 3. CONVERT TO LONG FORMAT
+# ============================================================
+
+DDT_individual_long <- DDT_individual %>%
+  pivot_longer(
+    cols = all_of(DDT_columns),
+    names_to = "DDT",
+    values_to = "Concentration"
+  )
+
+
+# ============================================================
+# 4. CALCULATE TOTAL DDT FOR EACH INDIVIDUAL FISH
+#
+# Total is based only on compounds quantified >LOQ.
+# ============================================================
+
+DDT_individual_long <- DDT_individual_long %>%
+  group_by(
+    Fish,
+    City,
+    Tissue
+  ) %>%
+  mutate(
+    Individual_Total_DDT = sum(
+      Concentration,
+      na.rm = TRUE
+    ),
+
+    N_DDT_quantified = sum(
+      !is.na(Concentration)
+    )
+  ) %>%
+  ungroup()
+
+
+# ============================================================
+# 5. CALCULATE RELATIVE COMPOSITION WITHIN EACH FISH
+#
+# Each individual fish sums to 100%
+# if at least one DDT compound was quantified.
+# ============================================================
+
+DDT_individual_relative <- DDT_individual_long %>%
+  mutate(
+    Individual_Percent = case_when(
+
+      # No quantified DDTs in the fish
+      N_DDT_quantified == 0 ~ NA_real_,
+
+      # This compound was not quantified
+      is.na(Concentration) ~ NA_real_,
+
+      # Relative contribution in this fish
+      TRUE ~
+        Concentration /
+        Individual_Total_DDT *
+        100
+    )
+  )
+
+
+# ============================================================
+# 6. CHECK THAT EACH FISH SUMS TO 100%
+# ============================================================
+
+DDT_individual_check <- DDT_individual_relative %>%
+  group_by(
+    Fish,
+    City,
+    Tissue
+  ) %>%
+  summarise(
+    N_quantified = first(
+      N_DDT_quantified
+    ),
+
+    Sum_Percent = sum(
+      Individual_Percent,
+      na.rm = TRUE
+    ),
+
+    .groups = "drop"
+  )
+
+DDT_individual_check
+
+
+# ============================================================
+# 7. CALCULATE MEAN INDIVIDUAL COMPOSITION
+# City x Tissue x DDT
+#
+# IMPORTANT:
+# Mean is calculated from individual-fish percentages,
+# not from group mean concentrations.
+# ============================================================
+
+DDT_mean_individual_composition <- DDT_individual_relative %>%
+  group_by(
+    City,
+    Tissue,
+    DDT
+  ) %>%
+  summarise(
+    N_fish = sum(
+      !is.na(Individual_Percent)
+    ),
+
+    Mean_Percent = ifelse(
+      N_fish > 0,
+      mean(
+        Individual_Percent,
+        na.rm = TRUE
+      ),
+      NA_real_
+    ),
+
+    SD_Percent = ifelse(
+      N_fish > 1,
+      sd(
+        Individual_Percent,
+        na.rm = TRUE
+      ),
+      NA_real_
+    ),
+
+    SE_Percent = ifelse(
+      N_fish > 1,
+      SD_Percent / sqrt(N_fish),
+      NA_real_
+    ),
+
+    .groups = "drop"
+  )
+
+DDT_mean_individual_composition
+
+
+# ============================================================
+# 8. CREATE GROUP VARIABLE
+# ============================================================
+
+DDT_mean_individual_composition <-
+  DDT_mean_individual_composition %>%
+  mutate(
+    Group = paste(
+      City,
+      Tissue,
+      sep = " - "
+    ),
+
+    Group = factor(
+      Group,
+      levels = c(
+        "Salvador - Muscle",
+        "Salvador - Liver",
+        "Recife - Muscle",
+        "Recife - Liver"
+      )
+    ),
+
+    DDT = factor(
+      DDT,
+      levels = DDT_columns
+    )
+  )
+
+
+# ============================================================
+# 9. CHECK GROUP SUMS
+#
+# Note:
+# These may NOT equal exactly 100% because each compound mean
+# can be based on a different number of fish when ND/<LOQ
+# values are excluded.
+# ============================================================
+
+DDT_mean_individual_composition %>%
+  group_by(
+    City,
+    Tissue
+  ) %>%
+  summarise(
+    Sum_Mean_Percent = sum(
+      Mean_Percent,
+      na.rm = TRUE
+    ),
+    .groups = "drop"
+  )
+
+
+# ============================================================
+# 10. PLOT MEAN INDIVIDUAL COMPOSITION
+#
+# position = "fill" rescales displayed bars to 100%.
+# ============================================================
+
+DDT_individual_composition_plot <- ggplot(
+  DDT_mean_individual_composition %>%
+    filter(
+      !is.na(Mean_Percent)
+    ),
+
+  aes(
+    x = Group,
+    y = Mean_Percent,
+    fill = DDT
+  )
+) +
+
+  geom_col(
+    position = "fill",
+    width = 0.50,
+    color = "black",
+    linewidth = 0.25
+  ) +
+
+  scale_fill_manual(
+    values = c(
+      "opDDT" = "#7A7A7A",
+      "ppDDT" = "#FFD700",
+      "opDDD" = "#4C9F9A",
+      "ppDDD" = "#8B1A1A",
+      "opDDE" = "#6B8EBC",
+      "ppDDE" = "#001F5B"
+    ),
+
+    labels = c(
+      "opDDT" = "o,p'-DDT",
+      "ppDDT" = "p,p'-DDT",
+      "opDDD" = "o,p'-DDD",
+      "ppDDD" = "p,p'-DDD",
+      "opDDE" = "o,p'-DDE",
+      "ppDDE" = "p,p'-DDE"
+    )
+  ) +
+
+  scale_y_continuous(
+    labels = scales::label_percent(
+      accuracy = 1
+    ),
+    breaks = seq(
+      0,
+      1,
+      by = 0.2
+    ),
+    expand = c(0, 0)
+  ) +
+
+  labs(
+    x = NULL,
+    y = "Mean individual composition (%)",
+    fill = "DDT compound"
+  ) +
+
+  coord_flip() +
+
+  theme_classic() +
+
+  theme(
+    text = element_text(
+      color = "black"
+    ),
+
+    axis.text.x = element_text(
+      color = "black",
+      size = 10
+    ),
+
+    axis.text.y = element_text(
+      color = "black",
+      size = 10
+    ),
+
+    axis.title.x = element_text(
+      color = "black",
+      size = 11
+    ),
+
+    legend.position = "right",
+
+    legend.title = element_text(
+      face = "bold"
+    ),
+
+    panel.border = element_rect(
+      color = "black",
+      fill = NA,
+      linewidth = 0.6
+    )
+  )
+
+
+DDT_individual_composition_plot
+
+ggsave("DDT_individual_composition_plot.png", plot= DDT_individual_composition_plot, width = 10, height = 6, dpi = 300)
+```
+
+
+
+
+```{r}
+###Detection frequency of congeners by city
+
+
+# ============================================================
+# 1. IDENTIFY PCB COLUMNS
+# ============================================================
+
+PCB_cols <- names(Compilado_Cavalas)[14:161]
+
+# Check selected PCB columns
+PCB_cols
+
+
+# ============================================================
+# 2. KEEP ONLY SALVADOR AND RECIFE
+# ============================================================
+
+PCB_data <- Compilado_Cavalas %>%
+  filter(
+    City %in% c("Salvador", "Recife")
+  ) %>%
+    dplyr::select(
+    City,
+    all_of(PCB_cols)
+  )
+
+
+# ============================================================
+# 3. MAKE SURE PCB COLUMNS ARE NUMERIC
+# ============================================================
+
+PCB_data <- PCB_data %>%
+  mutate(
+    across(
+      all_of(PCB_cols),
+      ~as.numeric(as.character(.x))
+    )
+  )
+
+
+# ============================================================
+# 4. CALCULATE DETECTION FREQUENCY BY CITY
+#
+# NA = non-detect or below detection limit
+# Therefore, NA values are counted as non-detects.
+# The denominator is the total number of samples in each city.
+# ============================================================
+
+Detection_Frequency <- PCB_data %>%
+  group_by(City) %>%
+  summarise(
+    across(
+      all_of(PCB_cols),
+      ~100 * sum(!is.na(.x) & .x > 0) / length(.x)
+    ),
+    .groups = "drop"
+  )
+
+
+# ============================================================
+# 5. RESHAPE THE TABLE
+# ============================================================
+
+Detection_Frequency <- Detection_Frequency %>%
+  pivot_longer(
+    cols = -City,
+    names_to = "PCB",
+    values_to = "Detection_Frequency"
+  ) %>%
+  pivot_wider(
+    names_from = City,
+    values_from = Detection_Frequency
+  )
+
+
+# ============================================================
+# 6. ADD CITY COLUMNS IF ONE CITY IS ABSENT
+# ============================================================
+
+if (!"Salvador" %in% names(Detection_Frequency)) {
+  Detection_Frequency$Salvador <- 0
+}
+
+if (!"Recife" %in% names(Detection_Frequency)) {
+  Detection_Frequency$Recife <- 0
+}
+
+
+# ============================================================
+# 7. REPLACE MISSING FREQUENCIES WITH ZERO
+# ============================================================
+
+Detection_Frequency <- Detection_Frequency %>%
+  mutate(
+    Salvador = replace_na(Salvador, 0),
+    Recife = replace_na(Recife, 0)
+  )
+
+
+# ============================================================
+# 8. REMOVE PCBs NOT DETECTED IN EITHER CITY
+# ============================================================
+
+Detection_Frequency <- Detection_Frequency %>%
+  filter(
+    Salvador > 0 |
+      Recife > 0
+  )
+
+
+# ============================================================
+# 9. CALCULATE MEAN DETECTION FREQUENCY AND SORT
+# ============================================================
+
+Detection_Frequency <- Detection_Frequency %>%
+  mutate(
+    Mean_DF = (Salvador + Recife) / 2
+  ) %>%
+  arrange(
+    desc(Mean_DF),
+    PCB
+  )
+
+
+# ============================================================
+# 10. ROUND AND FORMAT FINAL TABLE
+# ============================================================
+
+PCB_Detection_Table <- Detection_Frequency %>%
+  mutate(
+    Salvador = round(Salvador, 1),
+    Recife = round(Recife, 1),
+    Mean_DF = round(Mean_DF, 1)
+  ) %>%
+  rename(
+    `Salvador (%)` = Salvador,
+    `Recife (%)` = Recife,
+    `Mean DF (%)` = Mean_DF
+  )
+
+
+# ============================================================
+# 11. DISPLAY RESULTS
+# ============================================================
+
+PCB_Detection_Table
+
+# Number of PCB congeners retained
+nrow(PCB_Detection_Table)
+
+
+# ============================================================
+# 12. SAVE AS CSV
+# ============================================================
+
+write.csv(
+  PCB_Detection_Table,
+  file = "PCB_Detection_Frequency_Salvador_Recife.csv",
+  row.names = FALSE,
+  fileEncoding = "UTF-8"
+)
+
+```
+
+
+```{r}
+
+###### Checking concentrations for the most detected compounds
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(rstatix)
+
+# PCB congeners to compare
+PCB_vars <- c(
+  "PCB180",
+  "PCB138_160",
+  "PCB153",
+  "PCB146",
+  "PCB182_187",
+  "PCB139_149"
+)
+
+# Confirm that these columns exist
+missing_PCBs <- setdiff(
+  PCB_vars,
+  names(Compilado_Cavalas)
+)
+
+if (length(missing_PCBs) > 0) {
+  stop(
+    paste(
+      "These columns were not found:",
+      paste(missing_PCBs, collapse = ", ")
+    )
+  )
+}
+
+
+# ============================================================================
+# Convert to long format FIRST, keeping original values
+# ============================================================================
+
+PCB_long <- Compilado_Cavalas %>%
+  filter(City %in% c("Salvador", "Recife")) %>%
+    dplyr::select(
+    City,
+    all_of(PCB_vars)
+  ) %>%
+  pivot_longer(
+    cols = all_of(PCB_vars),
+    names_to = "PCB",
+    values_to = "Raw_concentration"
+  ) %>%
+  mutate(
+    
+    # Clean text version of original concentration
+    Raw_concentration = trimws(
+      tolower(
+        as.character(Raw_concentration)
+      )
+    ),
+    
+    # ------------------------------------------------------------------------
+    # Concentration:
+    # only actually quantified concentrations
+    # ND and <LOQ are NA
+    # ------------------------------------------------------------------------
+    
+    Concentration = case_when(
+      
+      # ND
+      Raw_concentration %in% c(
+        "nd",
+        "n.d.",
+        "n.d",
+        ""
+      ) ~ NA_real_,
+      
+      # <LOQ
+      grepl("^<", Raw_concentration) ~ NA_real_,
+      
+      # quantified concentration
+      TRUE ~ suppressWarnings(
+        as.numeric(Raw_concentration)
+      )
+    ),
+    
+    
+    # ------------------------------------------------------------------------
+    # Concentration_analysis:
+    # <LOQ = LOQ/2
+    # ND = NA because no LOD is available
+    # ------------------------------------------------------------------------
+    
+    Concentration_analysis = case_when(
+      
+      # ND stays NA
+      Raw_concentration %in% c(
+        "nd",
+        "n.d.",
+        "n.d",
+        ""
+      ) ~ NA_real_,
+      
+      # <LOQ -> LOQ/2
+      grepl("^<", Raw_concentration) ~
+        suppressWarnings(
+          as.numeric(
+            trimws(
+              sub(
+                "^<",
+                "",
+                Raw_concentration
+              )
+            )
+          ) / 2
+        ),
+      
+      # quantified concentration
+      TRUE ~ suppressWarnings(
+        as.numeric(Raw_concentration)
+      )
+    ),
+    
+    
+    # Factors
+    City = factor(
+      City,
+      levels = c(
+        "Salvador",
+        "Recife"
+      )
+    ),
+    
+    PCB = factor(
+      PCB,
+      levels = PCB_vars
+    )
+  )
+
+
+# Check result
+names(PCB_long)
+head(PCB_long)
+
+# Check how the replacement worked
+PCB_long %>%
+    dplyr::select(
+    City,
+    PCB,
+    Raw_concentration,
+    Concentration,
+    Concentration_analysis
+  ) %>%
+  head(20)
+
+
+# ============================================================================
+# Wilcoxon tests
+# ============================================================================
+
+PCB_stats <- PCB_long %>%
+  filter(
+    !is.na(Concentration_analysis)
+  ) %>%
+  group_by(PCB) %>%
+  wilcox_test(
+    Concentration_analysis ~ City,
+    exact = FALSE
+  ) %>%
+  adjust_pvalue(
+    method = "BH"
+  ) %>%
+  add_significance(
+    p.col = "p.adj"
+  ) %>%
+  ungroup()
+
+PCB_stats
+
+
+# ============================================================================
+# Summary table
+# ============================================================================
+
+PCB_summary <- PCB_long %>%
+  group_by(
+    PCB,
+    City
+  ) %>%
+  summarise(
+    
+    # Total number of samples
+    N = n(),
+    
+    # Only quantified concentrations (>LOQ)
+    Detected_N = sum(
+      !is.na(Concentration)
+    ),
+    
+    Detection_Frequency = 100 *
+      Detected_N / N,
+    
+    # Statistics using analysis dataset:
+    # quantified values + LOQ/2
+    Mean = mean(
+      Concentration_analysis,
+      na.rm = TRUE
+    ),
+    
+    SE = sd(
+      Concentration_analysis,
+      na.rm = TRUE
+    ) /
+      sqrt(
+        sum(
+          !is.na(Concentration_analysis)
+        )
+      ),
+    
+    Median = median(
+      Concentration_analysis,
+      na.rm = TRUE
+    ),
+    
+    .groups = "drop"
+  )
+
+PCB_summary
+
+
+# ============================================================================
+# Boxplot with individual observations
+# ============================================================================
+
+PCB_plot <- ggplot(
+  PCB_long %>%
+    filter(
+      !is.na(Concentration_analysis)
+    ),
+  aes(
+    x = City,
+    y = Concentration_analysis,
+    fill = City,
+    color = City
+  )
+) +
+  geom_boxplot(
+    width = 0.60,
+    alpha = 0.30,
+    outlier.shape = NA,
+    linewidth = 0.7
+  ) +
+  geom_jitter(
+    width = 0.12,
+    size = 2,
+    alpha = 0.75
+  ) +
+  facet_wrap(
+    vars(PCB),
+    scales = "free_y",
+    ncol = 3
+  ) +
+  scale_fill_manual(
+    values = c(
+      "Salvador" = "gold",
+      "Recife" = "darkblue"
+    )
+  ) +
+  scale_color_manual(
+    values = c(
+      "Salvador" = "gold",
+      "Recife" = "darkblue"
+    )
+  ) +
+  labs(
+    x = NULL,
+    y = "PCB concentration (ng/g dw)",
+    fill = "City",
+    color = "City"
+  ) +
+  theme_classic() +
+  theme(
+    text = element_text(
+      color = "black"
+    ),
+    axis.text = element_text(
+      color = "black",
+      size = 10
+    ),
+    axis.title = element_text(
+      color = "black",
+      size = 11
+    ),
+    strip.text = element_text(
+      color = "black",
+      size = 10,
+      face = "bold"
+    ),
+    strip.background = element_blank(),
+    legend.position = "top",
+    panel.border = element_rect(
+      color = "black",
+      fill = NA,
+      linewidth = 0.7
+    )
+  )
+
+PCB_plot
+```
+
+
+```{r}
+
+###### PCB concentrations by tissue and city
+###### UNIQUE OBJECT NAMES TO AVOID OVERWRITING PREVIOUS ANALYSES
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(rstatix)
+
+# ============================================================
+# 1. PCB congeners to compare
+# ============================================================
+
+PCB_tissue_vars <- c(
+  "PCB180",
+  "PCB138_160",
+  "PCB153",
+  "PCB146",
+  "PCB182_187",
+  "PCB139_149"
+)
+
+# ============================================================
+# 2. Confirm that columns exist
+# ============================================================
+
+PCB_tissue_missing <- setdiff(
+  PCB_tissue_vars,
+  names(Compilado_Cavalas)
+)
+
+if (length(PCB_tissue_missing) > 0) {
+  stop(
+    paste(
+      "These columns were not found:",
+      paste(PCB_tissue_missing, collapse = ", ")
+    )
+  )
+}
+
+# ============================================================
+# 3. Convert dataset from wide to long format
+# ============================================================
+
+PCB_tissue_long <- Compilado_Cavalas %>%
+  filter(
+    City %in% c("Salvador", "Recife"),
+    Tissue %in% c("Liver", "Muscle")
+  ) %>%
+    dplyr::select(
+    City,
+    Tissue,
+    all_of(PCB_tissue_vars)
+  ) %>%
+  pivot_longer(
+    cols = all_of(PCB_tissue_vars),
+    names_to = "PCB_Congener",
+    values_to = "PCB_Concentration_raw"
+  ) %>%
+  mutate(
+    City = factor(
+      City,
+      levels = c("Salvador", "Recife")
+    ),
+    Tissue = factor(
+      Tissue,
+      levels = c("Muscle", "Liver")
+    ),
+    PCB_Congener = factor(
+      PCB_Congener,
+      levels = PCB_tissue_vars
+    )
+  )
+
+
+# ============================================================
+# 4. Prepare concentrations
+#    <LOQ -> LOQ/2 for statistical analysis
+#    ND remains NA
+# ============================================================
+
+PCB_tissue_long <- PCB_tissue_long %>%
+  mutate(
+
+    # Clean original values
+    PCB_Concentration_raw = trimws(
+      tolower(
+        as.character(PCB_Concentration_raw)
+      )
+    ),
+
+    # --------------------------------------------------------
+    # Quantified concentrations only
+    # <LOQ and ND are NA
+    # Used for detection frequency
+    # --------------------------------------------------------
+
+    PCB_Concentration = case_when(
+
+      PCB_Concentration_raw %in% c(
+        "nd",
+        "n.d.",
+        "n.d",
+        ""
+      ) ~ NA_real_,
+
+      grepl("^<", PCB_Concentration_raw) ~ NA_real_,
+
+      TRUE ~ suppressWarnings(
+        as.numeric(PCB_Concentration_raw)
+      )
+    ),
+
+    # --------------------------------------------------------
+    # Concentrations for statistical analysis
+    # <LOQ -> LOQ/2
+    # ND -> NA
+    # --------------------------------------------------------
+
+    PCB_Concentration_analysis = case_when(
+
+      PCB_Concentration_raw %in% c(
+        "nd",
+        "n.d.",
+        "n.d",
+        ""
+      ) ~ NA_real_,
+
+      grepl("^<", PCB_Concentration_raw) ~
+        suppressWarnings(
+          as.numeric(
+            trimws(
+              sub(
+                "^<",
+                "",
+                PCB_Concentration_raw
+              )
+            )
+          ) / 2
+        ),
+
+      TRUE ~ suppressWarnings(
+        as.numeric(PCB_Concentration_raw)
+      )
+    )
+  )
+
+
+# Check replacement
+PCB_tissue_long %>%
+    dplyr::select(
+    City,
+    Tissue,
+    PCB_Congener,
+    PCB_Concentration_raw,
+    PCB_Concentration,
+    PCB_Concentration_analysis
+  ) %>%
+  head(30)
+
+# ============================================================
+# 5. WILCOXON TESTS
+# Salvador vs Recife separately within each tissue
+# ============================================================
+
+PCB_tissue_stats <- PCB_tissue_long %>%
+  group_by(
+    Tissue,
+    PCB_Congener
+  ) %>%
+  wilcox_test(
+    PCB_Concentration_analysis ~ City,
+    exact = FALSE
+  ) %>%
+  adjust_pvalue(
+    method = "BH"
+  ) %>%
+  add_significance(
+    p.col = "p.adj"
+  ) %>%
+  ungroup()
+
+PCB_tissue_stats
+
+# ============================================================
+# 6. SUMMARY TABLE
+# ============================================================
+
+PCB_tissue_summary <- PCB_tissue_long %>%
+  group_by(
+    Tissue,
+    PCB_Congener,
+    City
+  ) %>%
+  summarise(
+
+    # Total number of samples
+    N = n(),
+
+    # Number quantified above LOQ
+    Detected_N = sum(
+      !is.na(PCB_Concentration)
+    ),
+
+    # Detection frequency based on quantified values
+    Detection_Frequency = 100 *
+      Detected_N / N,
+
+    # Number actually used for concentration statistics
+    N_analysis = sum(
+      !is.na(PCB_Concentration_analysis)
+    ),
+
+    Mean = mean(
+      PCB_Concentration_analysis,
+      na.rm = TRUE
+    ),
+
+    SE = sd(
+      PCB_Concentration_analysis,
+      na.rm = TRUE
+    ) /
+      sqrt(N_analysis),
+
+    Median = median(
+      PCB_Concentration_analysis,
+      na.rm = TRUE
+    ),
+
+    .groups = "drop"
+  )
+
+PCB_tissue_summary
+
+# ============================================================
+# 7. COMBINED FIGURE
+# ============================================================
+
+PCB_tissue_plot_combined <- ggplot(
+  PCB_tissue_long,
+  aes(
+    x = City,
+    y = PCB_Concentration_analysis,
+    fill = City,
+    color = City
+  )
+) +
+  geom_boxplot(
+    width = 0.60,
+    alpha = 0.30,
+    outlier.shape = NA,
+    linewidth = 0.7
+  ) +
+  geom_jitter(
+    width = 0.12,
+    size = 1.8,
+    alpha = 0.70
+  ) +
+  facet_grid(
+    Tissue ~ PCB_Congener,
+    scales = "free_y"
+  ) +
+  scale_fill_manual(
+    values = c(
+      "Salvador" = "gold",
+      "Recife" = "darkblue"
+    )
+  ) +
+  scale_color_manual(
+    values = c(
+ "Salvador" = "gold",
+      "Recife" = "darkblue"
+    )
+  ) +
+  labs(
+    x = NULL,
+    y = "PCB concentration (ng/g dw)",
+    fill = "City",
+    color = "City"
+  ) +
+  theme_classic() +
+  theme(
+    text = element_text(color = "black"),
+    axis.text = element_text(
+      color = "black",
+      size = 9
+    ),
+    axis.title = element_text(
+      color = "black",
+      size = 11
+    ),
+    strip.text = element_text(
+      color = "black",
+      size = 9,
+      face = "bold"
+    ),
+    strip.background = element_blank(),
+    legend.position = "top",
+    panel.border = element_rect(
+      color = "black",
+      fill = NA,
+      linewidth = 0.7
+    )
+  )
+
+PCB_tissue_plot_combined
+
+ggsave("PCB_tissue_plot_combined.png", plot= PCB_tissue_plot_combined, width = 10, height = 6, dpi = 300)
+
+# ============================================================
+# 8. MUSCLE FIGURE
+# ============================================================
+
+PCB_tissue_plot_muscle <- PCB_tissue_long %>%
+  filter(Tissue == "Muscle") %>%
+  ggplot(
+    aes(
+      x = City,
+      y = PCB_Concentration_analysis,
+      fill = City,
+      color = City
+    )
+  ) +
+  geom_boxplot(
+    width = 0.60,
+    alpha = 0.30,
+    outlier.shape = NA
+  ) +
+  geom_jitter(
+    width = 0.12,
+    size = 2,
+    alpha = 0.75
+  ) +
+  facet_wrap(
+    ~PCB_Congener,
+    scales = "free_y",
+    ncol = 3
+  ) +
+  scale_fill_manual(
+    values = c(
+ "Salvador" = "gold",
+      "Recife" = "darkblue"
+    )
+  ) +
+  scale_color_manual(
+    values = c(
+ "Salvador" = "gold",
+      "Recife" = "darkblue"
+    )
+  ) +
+  labs(
+    x = NULL,
+    y = "PCB concentration (ng/g dw)",
+    title = "Muscle"
+  ) +
+  theme_classic() +
+  theme(
+    legend.position = "none",
+    strip.background = element_blank(),
+    panel.border = element_rect(
+      color = "black",
+      fill = NA
+    )
+  )
+
+PCB_tissue_plot_muscle
+
+# ============================================================
+# 9. LIVER FIGURE
+# ============================================================
+
+PCB_tissue_plot_liver <- PCB_tissue_long %>%
+  filter(Tissue == "Liver") %>%
+  ggplot(
+    aes(
+      x = City,
+      y = PCB_Concentration_analysis,
+      fill = City,
+      color = City
+    )
+  ) +
+  geom_boxplot(
+    width = 0.60,
+    alpha = 0.30,
+    outlier.shape = NA
+  ) +
+  geom_jitter(
+    width = 0.12,
+    size = 2,
+    alpha = 0.75
+  ) +
+  facet_wrap(
+    ~PCB_Congener,
+    scales = "free_y",
+    ncol = 3
+  ) +
+  scale_fill_manual(
+    values = c(
+ "Salvador" = "gold",
+      "Recife" = "darkblue"
+    )
+  ) +
+  scale_color_manual(
+    values = c(
+ "Salvador" = "gold",
+      "Recife" = "darkblue"
+    )
+  ) +
+  labs(
+    x = NULL,
+    y = "PCB concentration (ng/g dw)",
+    title = "Liver"
+  ) +
+  theme_classic() +
+  theme(
+    legend.position = "none",
+    strip.background = element_blank(),
+    panel.border = element_rect(
+      color = "black",
+      fill = NA
+    )
+  )
+
+PCB_tissue_plot_liver
+
+# extracting a csv table
+
+write.csv(
+  PCB_tissue_long,
+  "PCB_tissue_individual_data.csv",
+  row.names = FALSE
+)
+```
+
+
+```{r}
+
+# ============================================================
+# PCB CONGENERS OVERALL BY TISSUE
+# Both cities combined
+# ============================================================
+
+library(dplyr)
+library(tidyr)
+
+# Use the existing tissue dataset:
+# PCB_tissue_long
+
+PCB_overall_tissue_summary <- PCB_tissue_long %>%
+  group_by(
+    Tissue,
+    PCB_Congener
+  ) %>%
+  summarise(
+    
+    # Total number of samples
+    N = n(),
+    
+    # Number of samples above detection limit
+    Detected_N = sum(
+      !is.na(PCB_Concentration)
+    ),
+    
+    # Detection frequency
+    Detection_Frequency = 100 *
+      Detected_N / N,
+    
+    # Mean concentration
+    Mean = mean(
+      PCB_Concentration_analysis,
+      na.rm = TRUE
+    ),
+    
+    # Standard error
+    SE = sd(
+      PCB_Concentration_analysis,
+      na.rm = TRUE
+    ) / sqrt(N),
+    
+    # Median concentration
+    Median = median(
+      PCB_Concentration_analysis,
+      na.rm = TRUE
+    ),
+    
+    .groups = "drop"
+  ) %>%
+  
+  # Round numerical results
+  mutate(
+    Detection_Frequency = round(
+      Detection_Frequency,
+      1
+    ),
+    Mean = round(
+      Mean,
+      2
+    ),
+    SE = round(
+      SE,
+      2
+    ),
+    Median = round(
+      Median,
+      2
+    )
+  ) %>%
+  
+  arrange(
+    Tissue,
+    PCB_Congener
+  )
+
+# View table
+PCB_overall_tissue_summary
+```
+
+```{r}
+# ============================================================
+# SIX MOST FREQUENTLY DETECTED PCBs
+# SALVADOR vs RECIFE WITHIN EACH TISSUE
+# ============================================================
+
+library(dplyr)
+library(rstatix)
+
+PCB_tissue_stats <- PCB_tissue_long %>%
+  filter(
+    !is.na(PCB_Concentration_analysis)
+  ) %>%
+  group_by(
+    Tissue,
+    PCB_Congener
+  ) %>%
+  wilcox_test(
+    PCB_Concentration_analysis ~ City,
+    exact = FALSE
+  ) %>%
+  adjust_pvalue(
+    method = "BH"
+  ) %>%
+  add_significance(
+    p.col = "p.adj"
+  ) %>%
+  ungroup()
+
+PCB_tissue_stats
+
+
+```
+
+List of congeners that showed up in each tissue
+
+```{r}
+
+# ============================================================
+# PCB DETECTION BY TISSUE
+# Columns 14–161
+# NA = non-detect
+# ============================================================
+
+PCB_all_cols <- names(Compilado_Cavalas)[14:161]
+
+
+# ----------------------------
+# MUSCLE
+# ----------------------------
+
+Muscle_data <- Compilado_Cavalas %>%
+  filter(Tissue == "Muscle")
+
+# PCBs detected at least once
+PCB_present_Muscle <- PCB_all_cols[
+  sapply(
+    Muscle_data[PCB_all_cols],
+    function(x) any(!is.na(x) & x > 0)
+  )
+]
+
+# PCBs never detected
+PCB_absent_Muscle <- PCB_all_cols[
+  sapply(
+    Muscle_data[PCB_all_cols],
+    function(x) all(is.na(x) | x <= 0)
+  )
+]
+
+
+# ----------------------------
+# LIVER
+# ----------------------------
+
+Liver_data <- Compilado_Cavalas %>%
+  filter(Tissue == "Liver")
+
+# PCBs detected at least once
+PCB_present_Liver <- PCB_all_cols[
+  sapply(
+    Liver_data[PCB_all_cols],
+    function(x) any(!is.na(x) & x > 0)
+  )
+]
+
+# PCBs never detected
+PCB_absent_Liver <- PCB_all_cols[
+  sapply(
+    Liver_data[PCB_all_cols],
+    function(x) all(is.na(x) | x <= 0)
+  )
+]
+
+
+# ============================================================
+# DISPLAY RESULTS
+# ============================================================
+
+PCB_present_Muscle
+PCB_absent_Muscle
+
+PCB_present_Liver
+PCB_absent_Liver
+```
+
+
+
+```{r}
+
+library(dplyr)
+
+# ============================================================
+# 1. Define all PCB columns
+# ============================================================
+
+PCB_cols_check <- names(Compilado_Cavalas)[14:161]
+
+
+# ============================================================
+# 2. Find PCBs detected in MUSCLE
+# ============================================================
+
+PCB_present_Muscle <- Compilado_Cavalas %>%
+  filter(Tissue == "Muscle") %>%
+    dplyr::select(all_of(PCB_cols_check)) %>%
+  summarise(
+    across(
+      everything(),
+      ~any(!is.na(.x) & .x > 0)
+    )
+  )
+
+# Convert TRUE/FALSE result into a list of PCB names
+PCB_present_Muscle <- names(PCB_present_Muscle)[
+  as.logical(PCB_present_Muscle[1, ])
+]
+
+
+# ============================================================
+# 3. Find PCBs detected in LIVER
+# ============================================================
+
+PCB_present_Liver <- Compilado_Cavalas %>%
+  filter(Tissue == "Liver") %>%
+    dplyr::select(all_of(PCB_cols_check)) %>%
+  summarise(
+    across(
+      everything(),
+      ~any(!is.na(.x) & .x > 0)
+    )
+  )
+
+# Convert TRUE/FALSE result into a list of PCB names
+PCB_present_Liver <- names(PCB_present_Liver)[
+  as.logical(PCB_present_Liver[1, ])
+]
+
+
+# ============================================================
+# 4. Compare Muscle and Liver
+# ============================================================
+
+# PCBs detected in BOTH tissues
+PCB_Both_Tissues <- intersect(
+  PCB_present_Muscle,
+  PCB_present_Liver
+)
+
+# PCBs detected ONLY in Muscle
+PCB_Only_Muscle <- setdiff(
+  PCB_present_Muscle,
+  PCB_present_Liver
+)
+
+# PCBs detected ONLY in Liver
+PCB_Only_Liver <- setdiff(
+  PCB_present_Liver,
+  PCB_present_Muscle
+)
+
+
+# ============================================================
+# 5. PRINT THE RESULTS
+# ============================================================
+
+cat("\nPCBs DETECTED IN BOTH MUSCLE AND LIVER:\n")
+print(PCB_Both_Tissues)
+
+cat("\nPCBs DETECTED ONLY IN MUSCLE:\n")
+print(PCB_Only_Muscle)
+
+cat("\nPCBs DETECTED ONLY IN LIVER:\n")
+print(PCB_Only_Liver)
+
+
+# ============================================================
+# 6. NUMBER OF PCBs IN EACH CATEGORY
+# ============================================================
+
+cat("\nNumber detected in both tissues:",
+    length(PCB_Both_Tissues))
+
+cat("\nNumber detected only in Muscle:",
+    length(PCB_Only_Muscle))
+
+cat("\nNumber detected only in Liver:",
+    length(PCB_Only_Liver))
+
+```
+
+
+OC detection by tissue
+```{r}
+# ============================================================
+# OC DETECTION BY TISSUE
+# Columns 162-169
+# Rows 1–62
+# NA = non-detect
+# ============================================================
+
+library(dplyr)
+library(readr)
+
+# ============================================================
+# 1. IDENTIFY OC COLUMNS
+# ============================================================
+
+OC_cols_check <- names(Compilado_Cavalas)[162:169]
+
+# Check that these are the correct compounds
+OC_cols_check
+
+
+# ============================================================
+# 2. CREATE DATASET WITH ROWS 1–62
+# ============================================================
+
+OC_detection_data <- Compilado_Cavalas[1:62, ] %>%
+    dplyr::select(
+    Tissue,
+    all_of(OC_cols_check)
+  )
+
+
+# ============================================================
+# 3. MAKE SURE OC COLUMNS ARE NUMERIC
+# ============================================================
+
+OC_detection_data <- OC_detection_data %>%
+  mutate(
+    across(
+      all_of(OC_cols_check),
+      ~parse_number(as.character(.x))
+    )
+  )
+
+# Confirm that all OC columns are numeric
+sapply(
+  OC_detection_data[OC_cols_check],
+  class
+)
+
+
+# ============================================================
+# 4. FIND OCs DETECTED IN MUSCLE
+# ============================================================
+
+OC_present_Muscle <- OC_detection_data %>%
+  filter(Tissue == "Muscle") %>%
+    dplyr::select(all_of(OC_cols_check)) %>%
+  summarise(
+    across(
+      everything(),
+      ~any(!is.na(.x) & .x > 0)
+    )
+  )
+
+# Convert TRUE/FALSE results into compound names
+OC_present_Muscle <- names(OC_present_Muscle)[
+  as.logical(OC_present_Muscle[1, ])
+]
+
+
+# ============================================================
+# 5. FIND OCs DETECTED IN LIVER
+# ============================================================
+
+OC_present_Liver <- OC_detection_data %>%
+  filter(Tissue == "Liver") %>%
+    dplyr::select(all_of(OC_cols_check)) %>%
+  summarise(
+    across(
+      everything(),
+      ~any(!is.na(.x) & .x > 0)
+    )
+  )
+
+# Convert TRUE/FALSE results into compound names
+OC_present_Liver <- names(OC_present_Liver)[
+  as.logical(OC_present_Liver[1, ])
+]
+
+
+# ============================================================
+# 6. COMPARE MUSCLE AND LIVER
+# ============================================================
+
+# Detected in BOTH tissues
+OC_Both_Tissues <- intersect(
+  OC_present_Muscle,
+  OC_present_Liver
+)
+
+# Detected ONLY in Muscle
+OC_Only_Muscle <- setdiff(
+  OC_present_Muscle,
+  OC_present_Liver
+)
+
+# Detected ONLY in Liver
+OC_Only_Liver <- setdiff(
+  OC_present_Liver,
+  OC_present_Muscle
+)
+
+
+# ============================================================
+# 7. PRINT THE RESULTS
+# ============================================================
+
+cat("\nOCs DETECTED IN BOTH MUSCLE AND LIVER:\n")
+print(OC_Both_Tissues)
+
+cat("\nOCs DETECTED ONLY IN MUSCLE:\n")
+print(OC_Only_Muscle)
+
+cat("\nOCs DETECTED ONLY IN LIVER:\n")
+print(OC_Only_Liver)
+
+
+# ============================================================
+# 8. NUMBER OF OCs IN EACH CATEGORY
+# ============================================================
+
+cat(
+  "\nNumber detected in both tissues:",
+  length(OC_Both_Tissues)
+)
+
+cat(
+  "\nNumber detected only in Muscle:",
+  length(OC_Only_Muscle)
+)
+
+cat(
+  "\nNumber detected only in Liver:",
+  length(OC_Only_Liver)
+)
+
+
+# ============================================================
+# 9. TOTAL NUMBER DETECTED IN EACH TISSUE
+# ============================================================
+
+cat(
+  "\n\nTotal number of OCs detected in Muscle:",
+  length(OC_present_Muscle)
+)
+
+cat(
+  "\nTotal number of OCs detected in Liver:",
+  length(OC_present_Liver)
+)
+
+```
+
+OCPs detected in muscle and liver
+```{r}
+
+library(dplyr)
+
+# ============================================================
+# 1. IDENTIFY OC COLUMNS
+# ============================================================
+
+OC_cols_check <- names(Compilado_Cavalas)[162:169]
+
+OC_cols_check
+
+
+# ============================================================
+# 2. CREATE DATASET
+# ============================================================
+
+OC_detection_data <- Compilado_Cavalas[1:62, ] %>%
+    dplyr::select(
+    Tissue,
+    all_of(OC_cols_check)
+  )
+
+
+# ============================================================
+# 3. CONVERT "nd" TO NA, THEN CONVERT TO NUMERIC
+# ============================================================
+
+OC_detection_data <- OC_detection_data %>%
+  mutate(
+    across(
+      all_of(OC_cols_check),
+      ~{
+        x <- trimws(tolower(as.character(.x)))
+
+        x[x %in% c(
+          "nd",
+          "n.d.",
+          "n.d",
+          "non detect",
+          "non-detect",
+          ""
+        )] <- NA
+
+        as.numeric(x)
+      }
+    )
+  )
+
+
+# Confirm types
+sapply(
+  OC_detection_data[OC_cols_check],
+  class
+)
+
+# ============================================================
+# 4. DETECTED IN MUSCLE
+# ============================================================
+
+OC_present_Muscle <- OC_cols_check[
+  sapply(
+    OC_detection_data %>%
+      filter(Tissue == "Muscle") %>%
+        dplyr::select(all_of(OC_cols_check)),
+    function(x) any(!is.na(x) & x > 0)
+  )
+]
+
+
+# ============================================================
+# 5. DETECTED IN LIVER
+# ============================================================
+
+OC_present_Liver <- OC_cols_check[
+  sapply(
+    OC_detection_data %>%
+      filter(Tissue == "Liver") %>%
+        dplyr::select(all_of(OC_cols_check)),
+    function(x) any(!is.na(x) & x > 0)
+  )
+]
+
+
+# ============================================================
+# 6. NEVER DETECTED IN MUSCLE
+# ============================================================
+
+OC_absent_Muscle <- setdiff(
+  OC_cols_check,
+  OC_present_Muscle
+)
+
+
+# ============================================================
+# 7. NEVER DETECTED IN LIVER
+# ============================================================
+
+OC_absent_Liver <- setdiff(
+  OC_cols_check,
+  OC_present_Liver
+)
+
+
+# ============================================================
+# 8. COMPARE TISSUES
+# ============================================================
+
+OC_Both_Tissues <- intersect(
+  OC_present_Muscle,
+  OC_present_Liver
+)
+
+OC_Only_Muscle <- setdiff(
+  OC_present_Muscle,
+  OC_present_Liver
+)
+
+OC_Only_Liver <- setdiff(
+  OC_present_Liver,
+  OC_present_Muscle
+)
+
+
+# ============================================================
+# 9. PRINT RESULTS
+# ============================================================
+
+cat("\nALL OCs ANALYZED:\n")
+print(OC_cols_check)
+
+cat("\nOCs DETECTED IN BOTH TISSUES:\n")
+print(OC_Both_Tissues)
+
+cat("\nOCs DETECTED ONLY IN MUSCLE:\n")
+print(OC_Only_Muscle)
+
+cat("\nOCs DETECTED ONLY IN LIVER:\n")
+print(OC_Only_Liver)
+
+cat("\nOCs NEVER DETECTED IN MUSCLE:\n")
+print(OC_absent_Muscle)
+
+cat("\nOCs NEVER DETECTED IN LIVER:\n")
+print(OC_absent_Liver)
+
+```
+
+```{r}
+library(dplyr)
+
+# Check names
+names(Compilado_Cavalas)[c(168, 169, 182)]
+
+# Convert columns 168,169,182 to numeric
+Compilado_Cavalas <- Compilado_Cavalas %>%
+  mutate(
+    across(
+      c(168,169,182),
+      ~{
+        x <- trimws(tolower(as.character(.x)))
+        x[x %in% c("nd", "n.d.", "n.d", "")] <- NA
+        as.numeric(x)
+      }
+    )
+  )
+
+# Confirm they are numeric
+sapply(
+  Compilado_Cavalas[168,169],
+  class
+)
+
+# Calculate ΣDDE and DDE/DDT ratio
+Compilado_Cavalas <- Compilado_Cavalas %>%
+  mutate(
+    SumDDE_calc = case_when(
+      is.na(.[[168]]) & is.na(.[[169]]) ~ NA_real_,
+      TRUE ~ coalesce(.[[168]], 0) + coalesce(.[[169]], 0)
+    ),
+    
+    DDE_DDT_ratio = case_when(
+      is.na(.[[182]]) ~ NA_real_,
+      .[[182]] == 0 ~ NA_real_,
+      TRUE ~ SumDDE_calc / .[[182]]
+    )
+  )
+
+
+Compilado_Cavalas %>%
+    dplyr::select(
+    168,
+    169,
+    182,
+    SumDDE_calc,
+    DDE_DDT_ratio
+  )
+
+
+summary(Compilado_Cavalas$DDE_DDT_ratio)
+
+Compilado_Cavalas %>%
+  group_by(Tissue) %>%
+  summarise(
+    Mean_DDE_DDT_ratio = mean(DDE_DDT_ratio, na.rm = TRUE)
+  )
+
+
+
+
+```
+
+ratio between DDT/PCB
+
+```{r}
+library(dplyr)
+
+# ============================================================
+# CREATE SumDDT / SumPCB RATIO
+# ============================================================
+
+Compilado_Cavalas <- Compilado_Cavalas %>%
+  mutate(
+    DDT_PCB_ratio = case_when(
+      is.na(SumDDTs) ~ NA_real_,
+      is.na(SumPCBs) ~ NA_real_,
+      SumPCBs == 0 ~ NA_real_,
+      TRUE ~ SumDDTs / SumPCBs
+    )
+  )
+
+# Check the new variable
+summary(Compilado_Cavalas$DDT_PCB_ratio)
+
+
+# ============================================================
+# ALL SAMPLES
+# ============================================================
+
+DDT_PCB_All <- Compilado_Cavalas %>%
+  summarise(
+    N = sum(!is.na(DDT_PCB_ratio)),
+    Mean = mean(DDT_PCB_ratio, na.rm = TRUE),
+    SE = sd(DDT_PCB_ratio, na.rm = TRUE) /
+      sqrt(sum(!is.na(DDT_PCB_ratio))),
+    Min = min(DDT_PCB_ratio, na.rm = TRUE),
+    Median = median(DDT_PCB_ratio, na.rm = TRUE),
+    Max = max(DDT_PCB_ratio, na.rm = TRUE)
+  )
+
+DDT_PCB_All
+
+
+# ============================================================
+# MUSCLE AND LIVER
+# ============================================================
+
+DDT_PCB_Tissue <- Compilado_Cavalas %>%
+  filter(Tissue %in% c("Muscle", "Liver")) %>%
+  group_by(Tissue) %>%
+  summarise(
+    N = sum(!is.na(DDT_PCB_ratio)),
+    Mean = mean(DDT_PCB_ratio, na.rm = TRUE),
+    SE = sd(DDT_PCB_ratio, na.rm = TRUE) /
+      sqrt(sum(!is.na(DDT_PCB_ratio))),
+    Min = min(DDT_PCB_ratio, na.rm = TRUE),
+    Median = median(DDT_PCB_ratio, na.rm = TRUE),
+    Max = max(DDT_PCB_ratio, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+DDT_PCB_Tissue
+
+```
+
+Chlordane
+
+```{r}
+library(dplyr)
+library(tidyr)
+
+# ============================================================
+# CIS- AND TRANS-CHLORDANE CONCENTRATIONS BY TISSUE
+# ============================================================
+
+Chlordane_concentrations <- Compilado_Cavalas %>%
+  
+  # Only rows 1-62 and the two tissues
+  slice(1:62) %>%
+  filter(
+    Tissue %in% c("Muscle", "Liver")
+  ) %>%
+  
+  # Make sure concentrations are numeric
+  mutate(
+    across(
+      c(cis_chlordane, trans_chlordane),
+      ~{
+        x <- trimws(tolower(as.character(.x)))
+        
+        # Convert non-detects to NA
+        x[x %in% c(
+          "nd",
+          "n.d.",
+          "n.d",
+          ""
+        )] <- NA
+        
+        as.numeric(x)
+      }
+    )
+  ) %>%
+  
+  # Convert to long format
+  pivot_longer(
+    cols = c(
+      cis_chlordane,
+      trans_chlordane
+    ),
+    names_to = "Compound",
+    values_to = "Concentration"
+  ) %>%
+  
+  # Summarize by tissue and compound
+  group_by(
+    Tissue,
+    Compound
+  ) %>%
+  
+  summarise(
+    
+    # Total samples analyzed
+    N_total = n(),
+    
+    # Number detected
+    N_detected = sum(
+      !is.na(Concentration)
+    ),
+    
+    # Detection frequency
+    DF_percent = 100 *
+      N_detected / N_total,
+    
+    # Mean concentration of detected samples
+    Mean = mean(
+      Concentration,
+      na.rm = TRUE
+    ),
+    
+    # Standard error
+    SE = sd(
+      Concentration,
+      na.rm = TRUE
+    ) /
+      sqrt(N_detected),
+    
+    # Median
+    Median = median(
+      Concentration,
+      na.rm = TRUE
+    ),
+    
+    # Minimum detected concentration
+    Min = min(
+      Concentration,
+      na.rm = TRUE
+    ),
+    
+    # Maximum detected concentration
+    Max = max(
+      Concentration,
+      na.rm = TRUE
+    ),
+    
+    .groups = "drop"
+  )
+
+Chlordane_concentrations
+
+```
+
+
+Fish health conditions - SC
+```{r}
+# Estimate city-specific weight–length slopes using one record per fish.
+
+Cavala_fish <- Compilado_Cavalas %>%
+  slice(1:62) %>%
+  distinct(`Fish`, .keep_all = TRUE)
+
+SC_by_city <- Cavala_fish %>%
+  filter(
+    !is.na(`Weight (g)`),
+    !is.na(`Length (cm)`),
+    `Weight (g)` > 0,
+    `Length (cm)` > 0,
+    !is.na(City)
+  ) %>%
+  group_by(City) %>%
+  group_modify(~ {
+    
+    model <- lm(log10(`Weight (g)`) ~ log10(`Length (cm)`),
+                data = .x)
+    
+    model_tidy <- broom::tidy(model, conf.int = TRUE)
+    model_glance <- broom::glance(model)
+    
+    slope <- model_tidy %>%
+      filter(term == "log10(`Length (cm)`)")
+
+    tibble(
+      N = nrow(.x),
+      SC = slope$estimate,
+      SE = slope$std.error,
+      CI_low = slope$conf.low,
+      CI_high = slope$conf.high,
+      p_value = slope$p.value,
+      R2 = model_glance$r.squared
+    )
+  }) %>%
+  ungroup()
+
+SC_by_city
+
+```
+
+
+#Fish health metrics
+```{r}
+# Calculate gonadosomatic, hepatosomatic, and Fulton condition indices.
+
+Compilado_Cavalas <- Compilado_Cavalas %>%
+  mutate(
+
+    # Gonadosomatic index
+    IGS = (Gonad_Weight / `Weight (g)`) * 100,
+
+    # Hepatosomatic index
+    HSI = (Liver_Weight / `Weight (g)`) * 100,
+
+    # Fulton's condition factor
+    FCF = (`Weight (g)` / (`Length (cm)`^3)) * 100
+  )
+```
+
+
+ANOVA two-ways
+
+```{r}
+
+# ============================================================
+# PERMUTATION TWO-WAY ANOVA FOR GSI
+# Factors: City × Sex
+# ============================================================
+
+library(dplyr)
+library(permuco)
+
+# ============================================================
+# 1. CREATE FISH-LEVEL DATASET
+# One row per individual
+# ============================================================
+
+health_GSI_perm <- Compilado_Cavalas %>%
+  filter(
+    Tissue == "Muscle",   # retain only one row per fish
+    City %in% c("Recife", "Salvador"),
+    Sex %in% c("F", "M")
+  ) %>%
+  dplyr::select(
+    City,
+    Sex,
+    IGS
+  ) %>%
+  filter(
+    !is.na(IGS)
+  ) %>%
+  mutate(
+    City = factor(
+      City,
+      levels = c(
+        "Salvador",
+        "Recife"
+      )
+    ),
+    Sex = factor(
+      Sex,
+      levels = c(
+        "F",
+        "M"
+      )
+    )
+  )
+
+
+# ============================================================
+# 2. CHECK SAMPLE SIZES
+# ============================================================
+
+health_GSI_perm %>%
+  count(
+    City,
+    Sex
+  )
+
+
+# ============================================================
+# 3. DESCRIPTIVE STATISTICS
+# ============================================================
+
+GSI_perm_summary <- health_GSI_perm %>%
+  group_by(
+    City,
+    Sex
+  ) %>%
+  summarise(
+    N = n(),
+
+    Mean = mean(
+      IGS,
+      na.rm = TRUE
+    ),
+
+    SD = sd(
+      IGS,
+      na.rm = TRUE
+    ),
+
+    SE = SD / sqrt(N),
+
+    Median = median(
+      IGS,
+      na.rm = TRUE
+    ),
+
+    Min = min(
+      IGS,
+      na.rm = TRUE
+    ),
+
+    Max = max(
+      IGS,
+      na.rm = TRUE
+    ),
+
+    .groups = "drop"
+  )
+
+GSI_perm_summary
+
+
+# ============================================================
+# 4. SET SEED
+# For reproducibility of permutation results
+# ============================================================
+
+set.seed(123)
+
+
+# ============================================================
+# 5. PERMUTATION TWO-WAY ANOVA
+#
+# Tests:
+# City
+# Sex
+# City × Sex
+#
+# Freedman-Lane permutation method
+# 100,000 permutations
+# ============================================================
+
+GSI_perm_model <- permuco::aovperm(
+  IGS ~ City * Sex,
+  data = health_GSI_perm,
+  np = 100000,
+  method = "freedman_lane"
+)
+
+
+# ============================================================
+# 6. SHOW PERMUTATION ANOVA RESULTS
+# ============================================================
+
+GSI_perm_model
+
+
+```
+
+Spearman correlation for fish health index and OCs
+```{r}
+# Explore condition–contaminant associations within city and tissue.
+library(dplyr)
+library(tidyr)
+library(purrr)
+
+# ---------------------------------
+# Prepare data
+# ---------------------------------
+
+dat_cor <- Compilado_Cavalas %>%
+    dplyr::select(
+    City, Sex, Tissue,
+    IGS, HSI, FCF,
+    SumPCBs, SumDDTs
+  ) %>%
+  filter(
+    City %in% c("Recife", "Salvador"),
+    Tissue %in% c("Muscle", "Liver")
+  )
+
+# ---------------------------------
+# Function for Spearman correlation
+# ---------------------------------
+
+run_spearman <- function(data, health, contaminant) {
+  
+  temp <- data %>%
+      dplyr::select(
+      Health = all_of(health),
+      Contaminant = all_of(contaminant)
+    ) %>%
+    drop_na()
+  
+  test <- cor.test(
+    temp$Health,
+    temp$Contaminant,
+    method = "spearman",
+    exact = FALSE
+  )
+  
+  data.frame(
+    Health_Index = health,
+    Contaminant = contaminant,
+    N = nrow(temp),
+    rho = unname(test$estimate),
+    p_value = test$p.value
+  )
+}
+
+
+#all combinations
+run_all_correlations <- function(data) {
+  
+  bind_rows(
+    run_spearman(data, "IGS", "SumPCBs"),
+    run_spearman(data, "IGS", "SumDDTs"),
+    
+    run_spearman(data, "HSI", "SumPCBs"),
+    run_spearman(data, "HSI", "SumDDTs"),
+    
+    run_spearman(data, "FCF", "SumPCBs"),
+    run_spearman(data, "FCF", "SumDDTs")
+  )
+}
+
+###by city
+
+city_cor <- dat_cor %>%
+  group_by(City, Tissue) %>%
+  group_modify(~ run_all_correlations(.x)) %>%
+  ungroup()
+
+city_cor
+
+#save
+write.csv(
+  city_cor,
+  file = "city_cor.csv",
+  row.names = FALSE,
+  fileEncoding = "UTF-8"
+)
+
+```
+
+
+HSI and FCF
+```{r}
+
+# ============================================================
+# PERMUTATION TWO-WAY ANOVA
+# HSI AND FCF
+# Factors: City × Sex
+# ============================================================
+
+library(dplyr)
+library(car)
+library(permuco)
+
+
+# ============================================================
+# 1. CREATE FISH-LEVEL DATASET
+# One row per individual
+# ============================================================
+
+health_HSI_FCF <- Compilado_Cavalas %>%
+  filter(
+    Tissue == "Muscle",   # one row per fish
+    City %in% c("Recife", "Salvador"),
+    Sex %in% c("F", "M")
+  ) %>%
+  dplyr::select(
+    City,
+    Sex,
+    HSI,
+    FCF
+  ) %>%
+  mutate(
+    City = factor(
+      City,
+      levels = c("Salvador", "Recife")
+    ),
+    Sex = factor(
+      Sex,
+      levels = c("F", "M")
+    )
+  )
+
+
+# ============================================================
+# 2. CHECK SAMPLE SIZES / MISSING VALUES
+# ============================================================
+
+health_HSI_FCF %>%
+  group_by(City, Sex) %>%
+  summarise(
+    N = n(),
+    N_HSI = sum(!is.na(HSI)),
+    N_FCF = sum(!is.na(FCF)),
+    .groups = "drop"
+  )
+
+
+# ============================================================
+# 3. DESCRIPTIVE STATISTICS
+# ============================================================
+
+HSI_FCF_summary <- health_HSI_FCF %>%
+  group_by(City, Sex) %>%
+  summarise(
+
+    N_HSI = sum(!is.na(HSI)),
+
+    HSI_Mean = mean(
+      HSI,
+      na.rm = TRUE
+    ),
+
+    HSI_SD = sd(
+      HSI,
+      na.rm = TRUE
+    ),
+
+    HSI_SE = HSI_SD / sqrt(N_HSI),
+
+    HSI_Median = median(
+      HSI,
+      na.rm = TRUE
+    ),
+
+    N_FCF = sum(!is.na(FCF)),
+
+    FCF_Mean = mean(
+      FCF,
+      na.rm = TRUE
+    ),
+
+    FCF_SD = sd(
+      FCF,
+      na.rm = TRUE
+    ),
+
+    FCF_SE = FCF_SD / sqrt(N_FCF),
+
+    FCF_Median = median(
+      FCF,
+      na.rm = TRUE
+    ),
+
+    .groups = "drop"
+  )
+
+HSI_FCF_summary
+
+
+# ============================================================
+# 4. PARAMETRIC MODELS FOR ASSUMPTION CHECKS
+# ============================================================
+
+model_HSI_check <- lm(
+  HSI ~ City * Sex,
+  data = health_HSI_FCF
+)
+
+model_FCF_check <- lm(
+  FCF ~ City * Sex,
+  data = health_HSI_FCF
+)
+
+
+# ============================================================
+# 5. HSI ASSUMPTION CHECKS
+# ============================================================
+
+# Normality of residuals
+
+shapiro.test(
+  residuals(model_HSI_check)
+)
+
+
+# Homogeneity of variance
+
+car::leveneTest(
+  HSI ~ interaction(City, Sex),
+  data = health_HSI_FCF
+)
+
+
+# Diagnostic plots
+
+par(mfrow = c(2, 2))
+
+plot(model_HSI_check)
+
+par(mfrow = c(1, 1))
+
+
+# ============================================================
+# 6. FCF ASSUMPTION CHECKS
+# ============================================================
+
+# Normality of residuals
+
+shapiro.test(
+  residuals(model_FCF_check)
+)
+
+
+# Homogeneity of variance
+
+car::leveneTest(
+  FCF ~ interaction(City, Sex),
+  data = health_HSI_FCF
+)
+
+
+# Diagnostic plots
+
+par(mfrow = c(2, 2))
+
+plot(model_FCF_check)
+
+par(mfrow = c(1, 1))
+
+
+# ============================================================
+# 7. PERMUTATION TWO-WAY ANOVA FOR HSI
+# ============================================================
+
+set.seed(123)
+
+HSI_perm_model <- permuco::aovperm(
+  HSI ~ City * Sex,
+  data = health_HSI_FCF,
+  np = 100000,
+  method = "freedman_lane"
+)
+
+HSI_perm_model
+
+
+# ============================================================
+# 8. PERMUTATION TWO-WAY ANOVA FOR FCF
+# ============================================================
+
+set.seed(123)
+
+FCF_perm_model <- permuco::aovperm(
+  FCF ~ City * Sex,
+  data = health_HSI_FCF,
+  np = 100000,
+  method = "freedman_lane"
+)
+
+FCF_perm_model
+
+
+
+health_HSI_FCF %>%
+  group_by(Sex) %>%
+  summarise(
+    N = sum(!is.na(HSI)),
+    Mean = mean(HSI, na.rm = TRUE),
+    SE = sd(HSI, na.rm = TRUE) / sqrt(N),
+    Median = median(HSI, na.rm = TRUE),
+    .groups = "drop"
+  )
+```
+
+
+
+
+Since IGS was different for DDT in Recife muscle, I want to see if thi coming from male or female:
+```{r}
+library(dplyr)
+
+IGS_DDT_sex <- Compilado_Cavalas %>%
+  filter(
+    City == "Recife",
+    Tissue == "Muscle",
+    Sex %in% c("F", "M")
+  ) %>%
+  group_by(Sex) %>%
+  group_modify(~ {
+    
+    temp <- .x %>%
+      filter(!is.na(IGS), !is.na(SumDDTs))
+    
+    test <- cor.test(
+      temp$IGS,
+      temp$SumDDTs,
+      method = "spearman",
+      exact = FALSE
+    )
+    
+    data.frame(
+      N = nrow(temp),
+      rho = unname(test$estimate),
+      p_value = test$p.value
+    )
+  }) %>%
+  ungroup() %>%
+  mutate(
+    Sex = ifelse(Sex == "F", "Female", "Male"),
+    
+    Significance = case_when(
+      p_value < 0.001 ~ "***",
+      p_value < 0.01  ~ "**",
+      p_value < 0.05  ~ "*",
+      TRUE ~ "ns"
+    )
+  )
+
+IGS_DDT_sex
+
+```
+
+Testing the correlation for age and OCs
+```{r}
+# Examine estimated-age associations and the existing partial correlation.
+
+Fish_Health <- Compilado_Cavalas %>%
+    dplyr::select(
+    City,
+    Sex,
+    Tissue,
+    Age,
+    IGS,
+    HSI,
+    FCF,
+    SumPCBs,
+    SumDDTs
+  ) %>%
+  filter(
+    City %in% c("Recife", "Salvador"),
+    Tissue %in% c("Muscle", "Liver")
+  )
+
+run_age_correlations <- function(data) {
+  
+  bind_rows(
+    run_spearman(data, "Age", "SumPCBs"),
+    run_spearman(data, "Age", "SumDDTs")
+  )
+}
+
+age_cor <- Fish_Health %>%
+  group_by(City, Tissue) %>%
+  group_modify(~ run_age_correlations(.x)) %>%
+  ungroup()
+
+age_cor
+
+run_age_health <- function(data) {
+  
+  bind_rows(
+    run_spearman(data, "Age", "IGS"),
+    run_spearman(data, "Age", "HSI"),
+    run_spearman(data, "Age", "FCF")
+  )
+}
+
+age_health <- Compilado_Cavalas %>%
+  filter(
+    City %in% c("Recife", "Salvador")
+  ) %>%
+  group_by(City) %>%
+  group_modify(~ run_age_health(.x)) %>%
+  ungroup()
+
+age_health
+
+
+
+library(ppcor)
+
+
+Recife_Muscle <- Fish_Health %>%
+  filter(
+    City == "Recife",
+    Tissue == "Muscle"
+  ) %>%
+  dplyr::select(IGS, SumDDTs, Age) %>%
+  na.omit()
+
+pcor.test(
+  Recife_Muscle$IGS,
+  Recife_Muscle$SumDDTs,
+  Recife_Muscle$Age,
+  method = "spearman"
+)
+
+Recife_Muscle
+```
+
+continuation spearman correlations
+```{r}
+library(dplyr)
+library(tidyr)
+library(purrr)
+
+# ---------------------------------
+# Prepare data
+# ---------------------------------
+
+dat_cor <- Compilado_Cavalas %>%
+  dplyr::select(
+    City, Sex, Tissue,
+    IGS, HSI, FCF,
+    SumPCBs, SumDDTs
+  ) %>%
+  filter(
+    City %in% c("Recife", "Salvador"),
+    Tissue %in% c("Muscle", "Liver")
+  )
+
+
+# ---------------------------------
+# Function for Spearman correlation
+# ---------------------------------
+
+run_spearman <- function(data, health, contaminant) {
+  
+  temp <- data %>%
+    dplyr::select(
+      Health = all_of(health),
+      Contaminant = all_of(contaminant)
+    ) %>%
+    drop_na()
+  
+  test <- cor.test(
+    temp$Health,
+    temp$Contaminant,
+    method = "spearman",
+    exact = FALSE
+  )
+  
+  data.frame(
+    Health_Index = health,
+    Contaminant = contaminant,
+    N = nrow(temp),
+    rho = unname(test$estimate),
+    p_value = test$p.value
+  )
+}
+
+
+# ---------------------------------
+# Run all combinations
+# ---------------------------------
+
+run_all_correlations <- function(data) {
+  
+  bind_rows(
+    run_spearman(data, "IGS", "SumPCBs"),
+    run_spearman(data, "IGS", "SumDDTs"),
+    
+    run_spearman(data, "HSI", "SumPCBs"),
+    run_spearman(data, "HSI", "SumDDTs"),
+    
+    run_spearman(data, "FCF", "SumPCBs"),
+    run_spearman(data, "FCF", "SumDDTs")
+  )
+}
+
+
+# ---------------------------------
+# Correlations by city and tissue
+# ---------------------------------
+
+city_cor <- dat_cor %>%
+  group_by(City, Tissue) %>%
+  group_modify(~ run_all_correlations(.x)) %>%
+  ungroup()
+
+
+# ---------------------------------
+# BH / FDR correction
+# Across all correlations
+# ---------------------------------
+
+city_cor <- city_cor %>%
+  mutate(
+    p_adj = p.adjust(
+      p_value,
+      method = "BH"
+    ),
+    
+    significance_raw = case_when(
+      p_value < 0.001 ~ "***",
+      p_value < 0.01  ~ "**",
+      p_value < 0.05  ~ "*",
+      TRUE ~ "ns"
+    ),
+    
+    significance_FDR = case_when(
+      p_adj < 0.001 ~ "***",
+      p_adj < 0.01  ~ "**",
+      p_adj < 0.05  ~ "*",
+      TRUE ~ "ns"
+    )
+  )
+
+
+# ---------------------------------
+# View complete results
+# ---------------------------------
+
+city_cor
+
+
+# ---------------------------------
+# View correlations with raw p < 0.05
+# ---------------------------------
+
+city_cor %>%
+  filter(p_value < 0.05) %>%
+  dplyr::select(
+    City,
+    Tissue,
+    Health_Index,
+    Contaminant,
+    N,
+    rho,
+    p_value,
+    p_adj,
+    significance_raw,
+    significance_FDR
+  )
+
+
+# ---------------------------------
+# View correlations remaining
+# significant after FDR correction
+# ---------------------------------
+
+city_cor %>%
+  filter(p_adj < 0.05) %>%
+  dplyr::select(
+    City,
+    Tissue,
+    Health_Index,
+    Contaminant,
+    N,
+    rho,
+    p_value,
+    p_adj,
+    significance_FDR
+  )
+
+
+# ---------------------------------
+# Save complete table
+# ---------------------------------
+
+write.csv(
+  city_cor,
+  file = "city_cor_FDR.csv",
+  row.names = FALSE,
+  fileEncoding = "UTF-8"
+)
+
+
+
+
+```
+
+
+
+
+
+
+Stats for OCs in fish for tissue and cities
+```{r}
+# ============================================================
+# MUSCLE: PERMUTATION FACTORIAL ANALYSIS
+# City × Sex
+# ============================================================
+
+library(dplyr)
+library(permuco)
+
+muscle_factorial <- Compilado_Cavalas %>%
+  filter(
+    Tissue == "Muscle",
+    City %in% c("Recife", "Salvador"),
+    Sex %in% c("F", "M")
+  ) %>%
+  dplyr::select(
+    City,
+    Sex,
+    SumPCBs,
+    SumDDTs
+  ) %>%
+  mutate(
+    City = factor(
+      City,
+      levels = c("Salvador", "Recife")
+    ),
+    Sex = factor(
+      Sex,
+      levels = c("F", "M")
+    )
+  )
+
+
+# Check sample sizes
+muscle_factorial %>%
+  count(City, Sex)
+
+
+# ============================================================
+# ΣPCBs - MUSCLE
+# ============================================================
+
+set.seed(123)
+
+PCB_muscle_perm <- permuco::aovperm(
+  SumPCBs ~ City * Sex,
+  data = muscle_factorial,
+  np = 100000,
+  method = "freedman_lane"
+)
+
+PCB_muscle_perm
+
+
+# ============================================================
+# ΣDDTs - MUSCLE
+# ============================================================
+
+set.seed(123)
+
+DDT_muscle_perm <- permuco::aovperm(
+  SumDDTs ~ City * Sex,
+  data = muscle_factorial,
+  np = 100000,
+  method = "freedman_lane"
+)
+
+DDT_muscle_perm
+
+
+# ============================================================
+# LIVER: PERMUTATION FACTORIAL ANALYSIS
+# City × Sex
+# ============================================================
+
+liver_factorial <- Compilado_Cavalas %>%
+  filter(
+    Tissue == "Liver",
+    City %in% c("Recife", "Salvador"),
+    Sex %in% c("F", "M")
+  ) %>%
+  dplyr::select(
+    City,
+    Sex,
+    SumPCBs,
+    SumDDTs
+  ) %>%
+  mutate(
+    City = factor(
+      City,
+      levels = c("Salvador", "Recife")
+    ),
+    Sex = factor(
+      Sex,
+      levels = c("F", "M")
+    )
+  )
+
+
+# Check sample sizes
+liver_factorial %>%
+  count(City, Sex)
+
+
+# ============================================================
+# ΣPCBs - liver
+# ============================================================
+
+set.seed(123)
+
+PCB_liver_perm <- permuco::aovperm(
+  SumPCBs ~ City * Sex,
+  data = liver_factorial,
+  np = 100000,
+  method = "freedman_lane"
+)
+
+PCB_liver_perm
+
+
+# ============================================================
+# ΣDDTs - liver
+# ============================================================
+
+set.seed(123)
+
+DDT_liver_perm <- permuco::aovperm(
+  SumDDTs ~ City * Sex,
+  data = liver_factorial,
+  np = 100000,
+  method = "freedman_lane"
+)
+
+DDT_liver_perm
+
+```
+
+REcife x Salvador (female x male)
+
+```{r}
+# ============================================================
+# LIVER ΣPCBs AND ΣDDTs BY SEX
+# ============================================================
+
+liver_sex_summary <- Compilado_Cavalas %>%
+  filter(
+    Tissue == "Liver",
+    Sex %in% c("F", "M")
+  ) %>%
+  group_by(Sex) %>%
+  summarise(
+    N = n(),
+
+    PCB_Mean = mean(
+      SumPCBs,
+      na.rm = TRUE
+    ),
+
+    PCB_SE = sd(
+      SumPCBs,
+      na.rm = TRUE
+    ) / sqrt(sum(!is.na(SumPCBs))),
+
+    DDT_Mean = mean(
+      SumDDTs,
+      na.rm = TRUE
+    ),
+
+    DDT_SE = sd(
+      SumDDTs,
+      na.rm = TRUE
+    ) / sqrt(sum(!is.na(SumDDTs))),
+
+    .groups = "drop"
+  )
+
+liver_sex_summary
+
+```
+
+
+Estimate b for the Fulton calculation
+```{r}
+# Test b = 3 using the 31 muscle records, one per fish.
+
+library(dplyr)
+
+# ============================================================
+# 1. SELECT ONE RECORD PER FISH
+# First 62 rows contain muscle and liver records for 31 fish.
+# Retain muscle records only.
+# ============================================================
+
+WL_source <- Compilado_Cavalas %>%
+  dplyr::slice(1:62) %>%
+  dplyr::filter(
+    tolower(trimws(as.character(Tissue))) == "muscle"
+  )
+
+if (nrow(WL_source) != 31L) {
+  stop(
+    "Expected 31 muscle records. Check tissue labels and row selection."
+  )
+}
+
+# ============================================================
+# 2. PREPARE WEIGHT AND LENGTH
+# ============================================================
+
+WL_data <- WL_source %>%
+  dplyr::transmute(
+    Weight_g = `Weight (g)`,
+    Length_cm = `Length (cm)`
+  )
+
+if (!is.numeric(WL_data$Weight_g) ||
+    !is.numeric(WL_data$Length_cm)) {
+  stop("Weight and length columns must be numeric.")
+}
+
+WL_valid <- WL_data %>%
+  dplyr::filter(
+    is.finite(Weight_g),
+    is.finite(Length_cm),
+    Weight_g > 0,
+    Length_cm > 0
+  )
+
+cat("Fish supplied:", nrow(WL_data), "\n")
+cat("Fish excluded:", nrow(WL_data) - nrow(WL_valid), "\n")
+cat("Fish analyzed:", nrow(WL_valid), "\n")
+
+if (nrow(WL_valid) < 3 ||
+    dplyr::n_distinct(WL_valid$Length_cm) < 2) {
+  stop("Insufficient data to estimate b and its uncertainty.")
+}
+
+# ============================================================
+# 3. FIT THE WEIGHT–LENGTH RELATIONSHIP
+#
+# W = a × L^b
+# log(W) = log(a) + b × log(L)
+# ============================================================
+
+WL_model <- lm(
+  log(Weight_g) ~ log(Length_cm),
+  data = WL_valid
+)
+
+summary(WL_model)
+
+# ============================================================
+# 4. EXTRACT COEFFICIENTS AND 95% CONFIDENCE INTERVAL
+# ============================================================
+
+a_estimate <- exp(unname(coef(WL_model)[1]))
+b_estimate <- unname(coef(WL_model)[2])
+
+b_SE <- coef(summary(WL_model))[2, "Std. Error"]
+
+b_CI <- confint(
+  WL_model,
+  level = 0.95
+)[2, ]
+
+# ============================================================
+# 5. TEST H0: b = 3
+# This differs from the default lm() test of b = 0.
+# ============================================================
+
+t_statistic <- (b_estimate - 3) / b_SE
+
+p_value <- 2 * pt(
+  abs(t_statistic),
+  df = df.residual(WL_model),
+  lower.tail = FALSE
+)
+
+interpretation <- if (
+  b_CI[1] <= 3 && b_CI[2] >= 3
+) {
+  "Consistent with isometry; b does not differ significantly from 3"
+} else if (b_estimate > 3) {
+  "Positive allometry; b is significantly greater than 3"
+} else {
+  "Negative allometry; b is significantly less than 3"
+}
+
+# ============================================================
+# 6. RESULTS TABLE
+# ============================================================
+
+WL_results <- data.frame(
+  N = nrow(WL_valid),
+  a = a_estimate,
+  b = b_estimate,
+  b_SE = b_SE,
+  CI_95_lower = unname(b_CI[1]),
+  CI_95_upper = unname(b_CI[2]),
+  R_squared = summary(WL_model)$r.squared,
+  t_test_b_equals_3 = t_statistic,
+  df = df.residual(WL_model),
+  p_test_b_equals_3 = p_value,
+  Interpretation = interpretation
+)
+
+print(WL_results, row.names = FALSE)
+
+cat(
+  sprintf(
+    "\nW = %.6f × L^%.3f\n",
+    a_estimate,
+    b_estimate
+  )
+)
+
+cat(
+  sprintf(
+    "b = %.3f; 95%% CI: %.3f–%.3f; p = %.4f; N = %d fish\n",
+    b_estimate,
+    b_CI[1],
+    b_CI[2],
+    p_value,
+    nrow(WL_valid)
+  )
+)
+
+# ============================================================
+# 7. REGRESSION DIAGNOSTICS
+# ============================================================
+
+old_par <- par(mfrow = c(2, 2))
+plot(WL_model)
+par(old_par)
+
+# ============================================================
+# 8. SAVE RESULTS
+# ============================================================
+
+write.csv(
+  WL_results,
+  file = "Weight_length_regression_31_fish.csv",
+  row.names = FALSE
+)
+```
+
+#Human Health
+```{r}
+# Calculate muscle exposure using WHO-2022 TEFs only.
+# ============================================================
+# DL-PCB TEQ AND EDI CALCULATION
+# MUSCLE SAMPLES ONLY
+# Compilado_Cavalas rows 1 to 62
+# Clean TEF_Cavalas dataset
+# ============================================================
+
+
+# ============================================================
+# 1. LOAD PACKAGES
+# ============================================================
+
+library(dplyr)
+library(tidyr)
+
+
+# ============================================================
+# 2. CREATE TEF TABLE
+# ============================================================
+# PCB127_105 is a combined analytical peak.
+# The TEF applied here is the TEF for PCB105.
+
+TEF_table <- data.frame(
+  
+  Compound = c(
+    "PCB77",
+    "PCB126",
+    "PCB169",
+    "PCB127_105",
+    "PCB114",
+    "PCB118",
+    "PCB123",
+    "PCB156",
+    "PCB157",
+    "PCB189"
+  ),
+  
+
+  
+  # WHO 2022 TEFs
+  TEF_2022 = c(
+    0.0003,   # PCB77
+    0.05,     # PCB126
+    0.005,    # PCB169
+    0.00003,  # PCB105
+    0.00003,  # PCB114
+    0.00003,  # PCB118
+    0.00003,  # PCB123
+    0.00003,  # PCB156
+    0.00003,  # PCB157
+    0.00003   # PCB189
+  )
+)
+
+
+# ============================================================
+# 3. DEFINE DL-PCBs PRESENT IN THE DATASET
+# ============================================================
+
+dl_pcbs <- c(
+  "PCB77",
+  "PCB126",
+  "PCB169",
+  "PCB127_105",
+  "PCB114",
+  "PCB118",
+  "PCB123",
+  "PCB156",
+  "PCB157",
+  "PCB189"
+)
+
+
+# ============================================================
+# 4. HUMAN EXPOSURE PARAMETERS
+# ============================================================
+
+fish_intake <- 18.8   # g fish/day
+body_weight <- 70      # kg
+
+
+# ============================================================
+# 5. SUBSET ORIGINAL DATASET
+# ============================================================
+# Keep rows 1 through 62 only. 
+# Then keep Muscle samples only.
+#
+# Sample_ID refers to the sequential muscle samples in this
+# filtered dataset.
+
+Cavalas_Muscle <- Compilado_Cavalas %>%
+  slice(1:62) %>%
+  filter(Tissue == "Muscle") %>%
+  mutate(
+    Sample_ID = row_number()
+  )
+
+# Check number of samples
+nrow(Cavalas_Muscle)
+
+# Check cities
+table(Cavalas_Muscle$City)
+
+# Confirm only Muscle remains
+table(Cavalas_Muscle$Tissue)
+
+
+# ============================================================
+# 6. CHECK THAT ALL REQUIRED COLUMNS EXIST
+# ============================================================
+
+dl_pcbs %in% names(Cavalas_Muscle)
+
+# All should return TRUE.
+
+# Check dry-weight percentage
+summary(Cavalas_Muscle$dw)
+str(Cavalas_Muscle$dw)
+
+
+# ============================================================
+# 7. CREATE CLEAN TEF_Cavalas DATASET
+# ============================================================
+#
+# Only retain:
+# Sample_ID
+# City
+# Tissue
+# dw
+# DL-PCBs
+#
+# Then reshape DL-PCBs into long format.
+
+TEF_Cavalas <- Cavalas_Muscle %>%
+  
+  dplyr::select(
+    Sample_ID,
+    City,
+    Tissue,
+    DW,
+    dplyr::all_of(dl_pcbs)
+  ) %>%
+  
+  tidyr::pivot_longer(
+    cols = dplyr::all_of(dl_pcbs),
+    names_to = "Compound",
+    values_to = "Concentration_dw"
+  ) %>%
+  
+  dplyr::left_join(
+    TEF_table,
+    by = "Compound"
+  )
+
+
+# Check structure
+names(TEF_Cavalas)
+
+View(TEF_Cavalas)
+
+
+# ============================================================
+# 8. CLASSIFY CONCENTRATIONS
+# Confirmed convention: NA and blank cells mean nondetects
+# ============================================================
+
+TEF_Cavalas <- TEF_Cavalas %>%
+  dplyr::mutate(
+    Concentration_raw = trimws(
+      tolower(as.character(Concentration_dw))
+    ),
+
+    Detection = dplyr::case_when(
+      is.na(Concentration_dw) ~ "ND",
+      Concentration_raw %in% c("nd", "n.d.", "n.d", "") ~ "ND",
+      grepl("^<", Concentration_raw) ~ "<LOQ",
+      TRUE ~ "Detected"
+    ),
+
+    Concentration_dw_numeric = suppressWarnings(
+      as.numeric(
+        dplyr::if_else(
+          Detection == "Detected",
+          Concentration_raw,
+          NA_character_
+        )
+      )
+    )
+  )
+
+# Stop if a detected value could not be converted
+if (any(
+  TEF_Cavalas$Detection == "Detected" &
+    is.na(TEF_Cavalas$Concentration_dw_numeric)
+)) {
+  stop("Some detected concentrations could not be converted to numeric.")
+}
+
+# ============================================================
+# 9. LOWER-BOUND CONCENTRATIONS
+# Detected = measured value; nondetect or <LOQ = zero
+# ============================================================
+
+TEF_Cavalas <- TEF_Cavalas %>%
+  dplyr::mutate(
+    Concentration_dw_LB = dplyr::case_when(
+      Detection == "Detected" ~ Concentration_dw_numeric,
+      Detection %in% c("ND", "<LOQ") ~ 0,
+      TRUE ~ NA_real_
+    )
+  )
+
+
+# ============================================================
+# 10. CONVERT DRY-WEIGHT TO WET-WEIGHT CONCENTRATION
+# ============================================================
+#
+# dw is stored as PERCENT dry weight.
+#
+# Example:
+# dw = 24.58 means 24.58% dry matter.
+#
+# Formula:
+#
+# Cww = Cdw x (dw / 100)
+#
+# Concentration_dw_LB = ng/g dw
+# Concentration_ww    = ng/g ww
+
+TEF_Cavalas <- TEF_Cavalas %>%
+  mutate(
+    
+    Concentration_ww =
+      Concentration_dw_LB * (DW / 100)
+  )
+
+
+# ============================================================
+# 11. CALCULATE TEQ FOR EACH DL-PCB CONGENER
+# ============================================================
+#
+# TEQ = concentration x TEF
+#
+# Concentration_ww is ng/g ww.
+#
+# First:
+# ng/g ww x TEF = ng TEQ/g ww
+#
+# Multiply by 1000 to obtain:
+# pg TEQ/g ww
+
+TEF_Cavalas <- TEF_Cavalas %>%
+  mutate(
+    
+
+    
+
+    
+    
+    # WHO 2022
+    TEQ_2022_ng_g =
+      Concentration_ww * TEF_2022,
+    
+    TEQ_2022_pg_g =
+      TEQ_2022_ng_g * 1000
+  )
+
+
+# ============================================================
+# 12. CALCULATE EDI CONTRIBUTION OF EACH CONGENER
+# ============================================================
+#
+# EDI = (TEQ x fish intake) / body weight
+#
+# TEQ = pg/g ww
+# intake = g/day
+# body weight = kg
+#
+# Final unit:
+# pg WHO-TEQ/kg bw/day
+
+TEF_Cavalas <- TEF_Cavalas %>%
+  mutate(
+    
+
+    
+    EDI_2022_congener =
+      (TEQ_2022_pg_g * fish_intake) /
+      body_weight
+  )
+
+
+# ============================================================
+# 13. ADD NOTE FOR PCB127_105
+# ============================================================
+
+TEF_Cavalas <- TEF_Cavalas %>%
+  mutate(
+    
+    TEF_note = case_when(
+      
+      Compound == "PCB127_105" ~
+        "Combined PCB127/PCB105 peak; PCB105 TEF applied",
+      
+      TRUE ~ NA_character_
+    )
+  )
+
+
+# ============================================================
+# 14. KEEP ONLY FINAL VARIABLES NEEDED IN TEF_Cavalas
+# ============================================================
+
+TEF_Cavalas <- TEF_Cavalas %>%
+  dplyr::select(
+    Sample_ID,
+    City,
+    Tissue,
+    DW,
+    Compound,
+    Concentration_dw,
+    Detection,
+    Concentration_dw_numeric,
+    Concentration_dw_LB,
+    Concentration_ww,
+    TEF_2022,
+    TEQ_2022_pg_g,
+    EDI_2022_congener,
+    TEF_note
+  )
+
+
+# ============================================================
+# 15. CALCULATE TOTAL TEQ FOR EACH MUSCLE SAMPLE
+# ============================================================
+#
+# Sum the TEQ contributions from all measured DL-PCBs.
+
+TEQ_by_sample <- TEF_Cavalas %>%
+  
+  group_by(
+    Sample_ID,
+    City
+  ) %>%
+  
+  summarise(
+    
+
+    
+    Sum_DLPCB_TEQ_2022_pg_g =
+      ifelse(
+        all(is.na(TEQ_2022_pg_g)),
+        NA_real_,
+        sum(TEQ_2022_pg_g, na.rm = TRUE)
+      ),
+    
+    .groups = "drop"
+  )
+
+
+# ============================================================
+# 16. CALCULATE TOTAL EDI FOR EACH MUSCLE SAMPLE
+# ============================================================
+
+TEQ_by_sample <- TEQ_by_sample %>%
+  mutate(
+    
+
+    
+    EDI_2022_pg_kg_day =
+      (Sum_DLPCB_TEQ_2022_pg_g *
+         fish_intake) /
+      body_weight
+  )
+
+
+# ============================================================
+# 17. CREATE FINAL ONE-ROW-PER-SAMPLE DATASET
+# ============================================================
+#
+# This dataset contains ONLY:
+# Sample_ID
+# City
+# Tissue
+# dw
+# Total TEQ
+# Total EDI
+#
+# It is the easiest dataset to use for figures and statistics.
+
+EDI_Cavalas <- Cavalas_Muscle %>%
+  
+  dplyr::select(
+    Sample_ID,
+    City,
+    Tissue,
+    DW
+  ) %>%
+  
+  left_join(
+    TEQ_by_sample,
+    by = c(
+      "Sample_ID",
+      "City"
+    )
+  )
+
+
+# ============================================================
+# 18. VIEW FINAL DATASETS
+# ============================================================
+
+View(TEF_Cavalas)
+
+View(EDI_Cavalas)
+
+
+# ============================================================
+# 19. CHECK TEF_Cavalas
+# ============================================================
+
+TEF_Cavalas %>%
+  head(30)
+
+
+# ============================================================
+# 20. CHECK FINAL TEQ AND EDI VALUES
+# ============================================================
+
+EDI_Cavalas %>%
+  select(
+    Sample_ID,
+    City,
+    Tissue,
+    DW,
+    Sum_DLPCB_TEQ_2022_pg_g,
+    EDI_2022_pg_kg_day
+  ) %>%
+  View()
+
+
+# ============================================================
+# 21. SUMMARY BY CITY
+# ============================================================
+
+TEQ_EDI_summary <- EDI_Cavalas %>%
+  
+  group_by(City) %>%
+  
+  summarise(
+    
+    N = n(),
+    
+
+    
+
+    
+    TEQ_2022_mean =
+      mean(
+        Sum_DLPCB_TEQ_2022_pg_g,
+        na.rm = TRUE
+      ),
+    
+    TEQ_2022_SE =
+      sd(
+        Sum_DLPCB_TEQ_2022_pg_g,
+        na.rm = TRUE
+      ) /
+      sqrt(
+        sum(
+          !is.na(
+            Sum_DLPCB_TEQ_2022_pg_g
+          )
+        )
+      ),
+    
+
+    
+
+    
+    EDI_2022_mean =
+      mean(
+        EDI_2022_pg_kg_day,
+        na.rm = TRUE
+      ),
+    
+    EDI_2022_SE =
+      sd(
+        EDI_2022_pg_kg_day,
+        na.rm = TRUE
+      ) /
+      sqrt(
+        sum(
+          !is.na(
+            EDI_2022_pg_kg_day
+          )
+        )
+      ),
+    
+    .groups = "drop"
+  )
+
+
+View(TEQ_EDI_summary)
+
+unique(EDI_Cavalas$City)
+unique(EDI_Cavalas$Tissue)
+
+summary(EDI_Cavalas$EDI_2022_pg_kg_day)
+
+EDI_Cavalas %>%
+  dplyr::filter(
+    City == "Recife",
+    Sum_DLPCB_TEQ_2022_pg_g > 20
+  ) %>%
+  dplyr::select(
+    Sample_ID,
+    City,
+    Tissue,
+    DW,
+    Sum_DLPCB_TEQ_2022_pg_g,
+    EDI_2022_pg_kg_day
+  ) %>%
+  dplyr::arrange(
+    dplyr::desc(Sum_DLPCB_TEQ_2022_pg_g)
+  )
+
+
+high_TEQ_IDs <- EDI_Cavalas %>%
+  dplyr::filter(
+    City == "Recife",
+    Sum_DLPCB_TEQ_2022_pg_g > 20
+  ) %>%
+  dplyr::pull(Sample_ID)
+
+TEF_Cavalas %>%
+  dplyr::filter(
+    Sample_ID %in% high_TEQ_IDs
+  ) %>%
+  dplyr::select(
+    Sample_ID,
+    Compound,
+    Concentration_dw,
+    Concentration_ww,
+    TEF_2022,
+    TEQ_2022_pg_g
+  ) %>%
+  dplyr::arrange(
+    Sample_ID,
+    dplyr::desc(TEQ_2022_pg_g)
+  ) %>%
+  View()
+```
+
+
+Figure TEQ
+```{r}
+# Retain the original TEQ figure styling and display WHO-2022 only.
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(scales)
+
+# ============================================================
+# PREPARE DATA
+# ============================================================
+
+TEQ_plot <- EDI_Cavalas %>%
+  
+  dplyr::select(
+    Sample_ID,
+    City,
+    Sum_DLPCB_TEQ_2022_pg_g
+  ) %>%
+  
+  tidyr::pivot_longer(
+    cols = c(
+      Sum_DLPCB_TEQ_2022_pg_g
+    ),
+    names_to = "WHO_TEF",
+    values_to = "TEQ"
+  ) %>%
+  
+  dplyr::mutate(
+    
+    WHO_TEF = dplyr::recode(
+      WHO_TEF,
+      "Sum_DLPCB_TEQ_2022_pg_g" = "WHO-2022"
+    ),
+    
+    WHO_TEF = factor(
+      WHO_TEF,
+      levels = c("WHO-2022")
+    ),
+    
+    City = factor(
+      City,
+      levels = c("Recife", "Salvador")
+    )
+  )
+
+
+# ============================================================
+# FIGURE
+# ============================================================
+
+TEQ_plot_final <- ggplot(
+  TEQ_plot,
+  aes(
+    x = City,
+    y = TEQ,
+    color = WHO_TEF
+  )
+) +
+  
+  # Individual observations
+  geom_point(
+    position = position_jitterdodge(
+      jitter.width = 0.10,
+      dodge.width = 0.55
+    ),
+    size = 2.7,
+    alpha = 0.75
+  ) +
+  
+  # Median for each WHO system within each city
+  stat_summary(
+    aes(group = WHO_TEF),
+    fun = median,
+    geom = "crossbar",
+    position = position_dodge(width = 0.55),
+    width = 0.30,
+    linewidth = 0.5
+  ) +
+  
+  # Keeps zero visible but expands the near-zero region
+  scale_y_continuous(
+    trans = pseudo_log_trans(
+      base = 10,
+      sigma = 0.01
+    ),
+    # More informative axis breaks
+    breaks = c(
+      0,
+      0.1,
+      1,
+      5,
+      15,
+      25,
+      35
+    )
+  ) +
+    coord_cartesian(
+      ylim = c(0, 35)
+    )+
+
+  labs(
+    x = NULL,
+    y = expression(
+      Sigma*"DL-PCB TEQ (pg WHO-TEQ g"^{-1}*" ww)"
+    ),
+    color = NULL
+  ) +
+  
+  # Preserve the original WHO-2022 color when it is the only series.
+  scale_color_manual(values = c("WHO-2022" = "#00BFC4")) +
+
+  theme_classic(base_size = 14) +
+  
+  theme(
+    axis.text = element_text(color = "black"),
+    legend.position = "top",
+    legend.title = element_blank()
+  )
+
+
+TEQ_plot_final
+#ggsave("TEQ_plot_final.png", plot= TEQ_plot_final, width = 10, height = 6, dpi = 300)
+```
+human health table comparison
+
+```{r}
+# Summarize wet-weight contaminant concentrations and WHO-2022 TEQ.
+library(dplyr)
+library(tidyr)
+
+# ============================================================
+# 1. TOTAL PCB AND DDT CONCENTRATIONS: DW -> WW
+# ============================================================
+
+OC_ww <- Cavalas_Muscle %>%
+  
+  dplyr::select(
+    Sample_ID,
+    City,
+    Tissue,
+    DW,
+    SumPCBs,
+    SumDDTs
+  ) %>%
+  
+  dplyr::mutate(
+    
+    # DW is % dry matter
+    SumPCBs_ww = SumPCBs * (DW / 100),
+    SumDDTs_ww = SumDDTs * (DW / 100)
+    
+  )
+
+# ============================================================
+# 2. JOIN TEQ RESULTS
+# ============================================================
+
+HumanHealth_table <- OC_ww %>%
+  
+  dplyr::left_join(
+    
+    EDI_Cavalas %>%
+      dplyr::select(
+        Sample_ID,
+        Sum_DLPCB_TEQ_2022_pg_g
+      ),
+    
+    by = "Sample_ID"
+  )
+
+# ============================================================
+# 3. SUMMARY BY CITY
+# ============================================================
+
+Health_summary <- HumanHealth_table %>%
+  
+  dplyr::group_by(City) %>%
+  
+  dplyr::summarise(
+    
+    N = dplyr::n(),
+    
+    # ----------------
+    # ΣDDTs
+    # ----------------
+    
+    DDT_median =
+      median(SumDDTs_ww, na.rm = TRUE),
+    
+    DDT_Q1 =
+      quantile(SumDDTs_ww, 0.25, na.rm = TRUE),
+    
+    DDT_Q3 =
+      quantile(SumDDTs_ww, 0.75, na.rm = TRUE),
+    
+    DDT_min =
+      min(SumDDTs_ww, na.rm = TRUE),
+    
+    DDT_max =
+      max(SumDDTs_ww, na.rm = TRUE),
+    
+    
+    # ----------------
+    # ΣPCBs
+    # ----------------
+    
+    PCB_median =
+      median(SumPCBs_ww, na.rm = TRUE),
+    
+    PCB_Q1 =
+      quantile(SumPCBs_ww, 0.25, na.rm = TRUE),
+    
+    PCB_Q3 =
+      quantile(SumPCBs_ww, 0.75, na.rm = TRUE),
+    
+    PCB_min =
+      min(SumPCBs_ww, na.rm = TRUE),
+    
+    PCB_max =
+      max(SumPCBs_ww, na.rm = TRUE),
+    
+    
+    # ----------------
+    # ----------------
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+    
+    # ----------------
+    # WHO-2022 TEQ
+    # ----------------
+    
+    TEQ22_median =
+      median(Sum_DLPCB_TEQ_2022_pg_g, na.rm = TRUE),
+    
+    TEQ22_Q1 =
+      quantile(Sum_DLPCB_TEQ_2022_pg_g, 0.25, na.rm = TRUE),
+    
+    TEQ22_Q3 =
+      quantile(Sum_DLPCB_TEQ_2022_pg_g, 0.75, na.rm = TRUE),
+    
+    TEQ22_min =
+      min(Sum_DLPCB_TEQ_2022_pg_g, na.rm = TRUE),
+    
+    TEQ22_max =
+      max(Sum_DLPCB_TEQ_2022_pg_g, na.rm = TRUE),
+    
+    .groups = "drop"
+  )
+
+Health_summary
+
+Health_table_final <- Health_summary %>%
+  
+  dplyr::transmute(
+    
+    City,
+    N,
+    
+    `ΣDDTs (ng/g ww)` =
+      sprintf(
+        "%.2f (%.2f–%.2f); %.2f–%.2f",
+        DDT_median,
+        DDT_Q1,
+        DDT_Q3,
+        DDT_min,
+        DDT_max
+      ),
+    
+    `ΣPCBs (ng/g ww)` =
+      sprintf(
+        "%.2f (%.2f–%.2f); %.2f–%.2f",
+        PCB_median,
+        PCB_Q1,
+        PCB_Q3,
+        PCB_min,
+        PCB_max
+      ),
+    
+
+    
+    `Σdl-PCB TEQ WHO-2022 (pg/g ww)` =
+      sprintf(
+        "%.2f (%.2f–%.2f); %.2f–%.2f",
+        TEQ22_median,
+        TEQ22_Q1,
+        TEQ22_Q3,
+        TEQ22_min,
+        TEQ22_max
+      )
+  )
+
+View(Health_table_final)
+
+```
+
+EPA NLA 2022 screening scenarios
+
+```{r}
+# Compare total PCB concentrations against the existing consumption scenarios.
+library(dplyr)
+library(tidyr)
+
+# ============================================================
+# 1. JOIN CONCENTRATIONS AND WHO-2022 TEQ
+# Inputs must already be expressed on a wet-weight basis.
+# Sample_ID and City identify each specimen.
+# ============================================================
+
+TEQ_2022 <- EDI_Cavalas %>%
+  dplyr::select(
+    Sample_ID,
+    City,
+    Sum_DLPCB_TEQ_2022_pg_g
+  )
+
+# Prevent duplicated specimen records in the join
+stopifnot(
+  anyDuplicated(
+    TEQ_2022[c("Sample_ID", "City")]
+  ) == 0L,
+  anyDuplicated(
+    OC_ww[c("Sample_ID", "City")]
+  ) == 0L
+)
+
+HumanHealth_table <- OC_ww %>%
+  dplyr::select(
+    -dplyr::any_of(c(
+      "Sum_DLPCB_TEQ_2022_pg_g"
+    ))
+  ) %>%
+  dplyr::left_join(
+    TEQ_2022,
+    by = c("Sample_ID", "City")
+  )
+
+# ============================================================
+# 2. OBSERVED RANGES BY CITY
+# Return NA rather than Inf when all values are missing.
+# ============================================================
+
+safe_min <- function(x) {
+  if (all(is.na(x))) NA_real_ else min(x, na.rm = TRUE)
+}
+
+safe_max <- function(x) {
+  if (all(is.na(x))) NA_real_ else max(x, na.rm = TRUE)
+}
+
+format_range <- function(lower, upper) {
+  ifelse(
+    is.na(lower) | is.na(upper),
+    NA_character_,
+    sprintf("%.2f–%.2f", lower, upper)
+  )
+}
+
+Observed_summary <- HumanHealth_table %>%
+  dplyr::group_by(City) %>%
+  dplyr::summarise(
+    N_total = dplyr::n(),
+
+    N_DDT = sum(!is.na(SumDDTs_ww)),
+    DDT_min = safe_min(SumDDTs_ww),
+    DDT_max = safe_max(SumDDTs_ww),
+
+    N_PCB = sum(!is.na(SumPCBs_ww)),
+    PCB_min = safe_min(SumPCBs_ww),
+    PCB_max = safe_max(SumPCBs_ww),
+
+    N_TEQ_2022 = sum(!is.na(Sum_DLPCB_TEQ_2022_pg_g)),
+    TEQ22_min = safe_min(Sum_DLPCB_TEQ_2022_pg_g),
+    TEQ22_max = safe_max(Sum_DLPCB_TEQ_2022_pg_g),
+
+    .groups = "drop"
+  )
+
+Observed_limits <- Observed_summary %>%
+  dplyr::transmute(
+    Standard = paste0("This study – ", City),
+
+    `ΣDDTs (ng/g ww)` =
+      format_range(DDT_min, DDT_max),
+
+    `ΣPCBs (ng/g ww)` =
+      format_range(PCB_min, PCB_max),
+
+    `DL-PCB TEQ WHO-2022 (pg/g ww)` =
+      format_range(TEQ22_min, TEQ22_max)
+  )
+
+# ============================================================
+# 3. EPA NLA 2022 TOTAL PCB SCREENING LEVELS
+#
+# These are separate consumption scenarios.
+# They are not mutually exclusive specimen categories
+# or individual meal recommendations.
+#
+# EPA analyzed all 209 PCB congeners, assigning nondetects zero.
+# If this study measured fewer congeners, disclose that
+# difference when comparing ΣPCBs with these benchmarks.
+# ============================================================
+
+PCB_screening_levels <- tibble::tibble(
+  Consumer_group = c(
+    "High-frequency: 4–5 eight-ounce meals/week",
+    "General: 1 eight-ounce meal/week",
+    "Reduced-frequency: 1 eight-ounce meal/month"
+  ),
+  Screening_level_ng_g_ww = c(2.8, 12, 54)
+)
+
+Guidelines <- PCB_screening_levels %>%
+  dplyr::transmute(
+    Standard = paste0(
+      "EPA NLA 2022 – ",
+      Consumer_group
+    ),
+    `ΣDDTs (ng/g ww)` = "—",
+    `ΣPCBs (ng/g ww)` =
+      sprintf("%.1f", Screening_level_ng_g_ww),
+    `DL-PCB TEQ WHO-2022 (pg/g ww)` = "—"
+  )
+
+# Observed rows show ranges.
+# EPA rows show screening thresholds.
+Final_guideline_table <- dplyr::bind_rows(
+  Observed_limits,
+  Guidelines
+)
+
+print(Final_guideline_table, n = Inf, width = Inf)
+
+# ============================================================
+# 4. PCB SCREENING EXCEEDANCES BY CITY
+# Percentages use specimens with nonmissing ΣPCB values.
+# "Exceeding" means strictly greater than the threshold.
+# ============================================================
+
+PCB_screening_results <- HumanHealth_table %>%
+  dplyr::select(
+    Sample_ID,
+    City,
+    SumPCBs_ww
+  ) %>%
+  tidyr::crossing(PCB_screening_levels) %>%
+  dplyr::group_by(
+    City,
+    Consumer_group,
+    Screening_level_ng_g_ww
+  ) %>%
+  dplyr::summarise(
+    N_total = dplyr::n(),
+    N_valid = sum(!is.na(SumPCBs_ww)),
+    N_missing = sum(is.na(SumPCBs_ww)),
+
+    N_exceeding = sum(
+      SumPCBs_ww > Screening_level_ng_g_ww,
+      na.rm = TRUE
+    ),
+
+    .groups = "drop"
+  ) %>%
+  dplyr::mutate(
+    Percent_exceeding = dplyr::if_else(
+      N_valid > 0,
+      100 * N_exceeding / N_valid,
+      NA_real_
+    ),
+
+    `Exceeding, n (%)` = dplyr::if_else(
+      N_valid > 0,
+      sprintf(
+        "%d (%.1f%%)",
+        N_exceeding,
+        Percent_exceeding
+      ),
+      NA_character_
+    )
+  ) %>%
+  dplyr::arrange(
+    City,
+    Screening_level_ng_g_ww
+  )
+
+print(PCB_screening_results, n = Inf, width = Inf)
+
+# Manuscript-ready screening table
+PCB_screening_table <- PCB_screening_results %>%
+  dplyr::select(
+    City,
+    Consumer_group,
+    Screening_level_ng_g_ww,
+    N_total,
+    N_valid,
+    `Exceeding, n (%)`
+  )
+
+print(PCB_screening_table, n = Inf, width = Inf)
+
+# ============================================================
+# 5. INSPECT INDIVIDUAL PCB CONCENTRATIONS
+# ============================================================
+
+PCB_individual_results <- HumanHealth_table %>%
+  dplyr::select(
+    Sample_ID,
+    City,
+    DW,
+    SumPCBs,
+    SumPCBs_ww
+  ) %>%
+  dplyr::arrange(
+    City,
+    dplyr::desc(SumPCBs_ww)
+  )
+
+print(PCB_individual_results, n = Inf, width = Inf)
+
+# ============================================================
+# 6. SAVE OUTPUTS
+# Requires the writexl package.
+# ============================================================
+
+writexl::write_xlsx(
+  list(
+    Observed_and_screening = Final_guideline_table,
+    Observed_numeric = Observed_summary,
+    PCB_screening = PCB_screening_table,
+    PCB_screening_details = PCB_screening_results,
+    PCB_individual = PCB_individual_results
+  ),
+  path = "Human_health_WHO2022_PCB_screening.xlsx"
+)
+```
+
+
+More human health table
+```{r}
+
+PCB_category_table <- HumanHealth_table %>%
+  
+  dplyr::mutate(
+    
+    PCB_category = dplyr::case_when(
+      
+      SumPCBs_ww < 5.9 ~ "<5.9",
+      
+      SumPCBs_ww >= 5.9 & SumPCBs_ww < 7.8 ~ "5.9–7.8",
+      
+      SumPCBs_ww >= 7.8 & SumPCBs_ww < 12 ~ "7.8–12",
+      
+      SumPCBs_ww >= 12 & SumPCBs_ww <= 23 ~ "12–23",
+      
+      TRUE ~ NA_character_
+    )
+  ) %>%
+  
+  dplyr::filter(!is.na(PCB_category)) %>%
+  
+  dplyr::group_by(City, PCB_category) %>%
+  
+  dplyr::summarise(
+    
+    n = dplyr::n(),
+    
+    Mean = mean(SumPCBs_ww, na.rm = TRUE),
+    
+    SE = sd(SumPCBs_ww, na.rm = TRUE) /
+      sqrt(sum(!is.na(SumPCBs_ww))),
+    
+    .groups = "drop"
+  ) %>%
+  
+  dplyr::group_by(City) %>%
+  
+  dplyr::mutate(
+    
+    Total = sum(n),
+    
+    Percent = 100 * n / Total,
+    
+    `Concentration ± SE` =
+      sprintf("%.2f ± %.2f", Mean, SE)
+  ) %>%
+  
+  dplyr::ungroup() %>%
+  
+  dplyr::select(
+    City,
+    PCB_category,
+    n,
+    Total,
+    Percent,
+    `Concentration ± SE`
+  )
+
+PCB_category_table
+
+
+EDI_Cavalas %>%
+  dplyr::group_by(City) %>%
+  dplyr::summarise(
+    N = dplyr::n(),
+    
+
+
+    
+    TEQ_2022_mean = mean(Sum_DLPCB_TEQ_2022_pg_g, na.rm = TRUE),
+    TEQ_2022_SE = sd(Sum_DLPCB_TEQ_2022_pg_g, na.rm = TRUE) /
+      sqrt(sum(!is.na(Sum_DLPCB_TEQ_2022_pg_g))),
+    
+
+
+    
+    EDI_2022_mean = mean(EDI_2022_pg_kg_day, na.rm = TRUE),
+    EDI_2022_SE = sd(EDI_2022_pg_kg_day, na.rm = TRUE) /
+      sqrt(sum(!is.na(EDI_2022_pg_kg_day))),
+    
+    .groups = "drop"
+  )
+
+```
+
+EPA figure 
+
+
+```{r}
+# Keep the original violin, boxplot, jitter, facets, and export settings.
+
+Plot_data <- HumanHealth_table %>%
+  dplyr::select(
+    Sample_ID,
+    City,
+    SumPCBs_ww,
+    SumDDTs_ww
+  ) %>%
+  tidyr::pivot_longer(
+    cols = c(SumPCBs_ww, SumDDTs_ww),
+    names_to = "Contaminant",
+    values_to = "Concentration"
+  ) %>%
+  dplyr::mutate(
+    Contaminant = dplyr::recode(
+      Contaminant,
+      SumPCBs_ww = "ΣPCBs",
+      SumDDTs_ww = "ΣDDTs"
+    )
+  )
+
+EPA_figure <- ggplot2::ggplot(
+  Plot_data,
+  ggplot2::aes(
+    x = City,
+    y = Concentration,
+    fill = City
+  )
+) +
+  ggplot2::geom_violin(
+    trim = FALSE,
+    alpha = 0.6,
+    width = 0.65
+  ) +
+  ggplot2::geom_boxplot(
+    width = 0.12,
+    outlier.shape = NA,
+    fill = "white"
+  ) +
+  ggplot2::geom_jitter(
+    width = 0.08,
+    size = 2,
+    alpha = 0.7
+  ) +
+  ggplot2::facet_wrap(
+    ~ Contaminant,
+    scales = "free_y"
+  ) +
+  # Make both y-axes start at zero
+  ggplot2::scale_y_continuous(
+    limits = function(x) c(0, max(x, na.rm = TRUE)),
+    expand = ggplot2::expansion(mult = c(0, 0.05))
+  ) +
+  ggplot2::labs(
+    x = NULL,
+    y = expression("Concentration (ng g"^{-1}*" ww)")
+  ) +
+  ggplot2::theme_classic(base_size = 14) +
+  ggplot2::theme(
+    legend.position = "none",
+    strip.background = ggplot2::element_blank(),
+    strip.text = ggplot2::element_text(
+      face = "bold",
+      size = 13
+    )
+  )
+
+EPA_figure
+
+ggplot2::ggsave(
+  "EPA_figure.png",
+  plot = EPA_figure,
+  width = 10,
+  height = 6,
+  dpi = 300
+)
+
+```
+
+Hazard Quotient
+
+```{r}
+# Calculate congener HQs and their sum, the specimen-level HI.
+# ============================================================
+# HAZARD QUOTIENT (HQ) CALCULATION
+# ============================================================
+
+
+# ============================================================
+# 1. CREATE RfD TABLE
+# ============================================================
+# Oral chronic reference doses from RAIS
+# Units = mg/kg-day
+
+RfD_table <- data.frame(
+  
+  Compound = c(
+    "PCB77",
+    "PCB126",
+    "PCB169",
+    "PCB127_105",
+    "PCB114",
+    "PCB118",
+    "PCB123",
+    "PCB156",
+    "PCB157",
+    "PCB189"
+  ),
+  
+  RfD_mg_kg_day = c(
+    
+    7.0E-06,       # PCB77
+    7.0E-09,       # PCB126
+    2.33333E-08,   # PCB169
+    
+    # PCB105 RfD applied to combined PCB127_105 peak
+    2.33333E-05,
+    
+    2.33333E-05,   # PCB114
+    2.33333E-05,   # PCB118
+    2.33333E-05,   # PCB123
+    2.33333E-05,   # PCB156
+    2.33333E-05,   # PCB157
+    2.33333E-05    # PCB189
+  )
+)
+
+
+# View RfD table
+RfD_table
+
+TEF_Cavalas <- TEF_Cavalas %>%
+  
+  left_join(
+    RfD_table,
+    by = "Compound"
+  )
+
+TEF_Cavalas <- TEF_Cavalas %>%
+  mutate(
+    
+    # ========================================================
+    # EDI OF EACH PCB
+    # ========================================================
+    #
+    # Concentration_ww = ng/g ww
+    # fish_intake = g/day
+    # body_weight = kg
+    #
+    # Result = ng/kg bw/day
+    
+    EDI_PCB_ng_kg_day =
+      (Concentration_ww * fish_intake) /
+      body_weight,
+    
+    
+    # ========================================================
+    # CONVERT ng TO mg
+    # ========================================================
+    #
+    # 1 mg = 1,000,000 ng
+    
+    EDI_PCB_mg_kg_day =
+      EDI_PCB_ng_kg_day / 1e6
+  )
+
+TEF_Cavalas <- TEF_Cavalas %>%
+  mutate(
+    
+    HQ =
+      EDI_PCB_mg_kg_day /
+      RfD_mg_kg_day
+  )
+
+
+TEF_Cavalas %>%
+  select(
+    Sample_ID,
+    City,
+    Compound,
+    Concentration_ww,
+    EDI_PCB_ng_kg_day,
+    EDI_PCB_mg_kg_day,
+    RfD_mg_kg_day,
+    HQ
+  ) %>%
+  View()
+
+HI_by_sample <- TEF_Cavalas %>%
+  
+  group_by(
+    Sample_ID,
+    City
+  ) %>%
+  
+  summarise(
+    
+    HI =
+      sum(
+        HQ,
+        na.rm = TRUE
+      ),
+    
+    .groups = "drop"
+  )
+
+View(HI_by_sample)
+
+EDI_Cavalas <- EDI_Cavalas %>%
+  
+  left_join(
+    HI_by_sample,
+    by = c(
+      "Sample_ID",
+      "City"
+    )
+  )
+
+EDI_Cavalas
+```
+
+## Hazard quotient (HQ)
+
+```{r HQ-calculation}
+library(dplyr)
+
+# ============================================================
+# 1. EXPOSURE PARAMETERS
+# ============================================================
+
+fish_intake <- 18.8  # g/day
+body_weight <- 70   # kg
+
+# ============================================================
+# 2. REFERENCE DOSES
+# Values retained from the original script
+# Units: mg/kg-day
+# ============================================================
+
+RfD_table <- data.frame(
+  Compound = c(
+    "PCB77", "PCB126", "PCB169", "PCB127_105",
+    "PCB114", "PCB118", "PCB123", "PCB156",
+    "PCB157", "PCB189"
+  ),
+  RfD_mg_kg_day = c(
+    7.0e-06,
+    7.0e-09,
+    2.33333e-08,
+    2.33333e-05,
+    2.33333e-05,
+    2.33333e-05,
+    2.33333e-05,
+    2.33333e-05,
+    2.33333e-05,
+    2.33333e-05
+  )
+)
+
+# ============================================================
+# 3. CALCULATE HQ FOR EACH CONGENER AND SPECIMEN
+# Concentration_ww must already be in ng/g wet weight.
+# Remove previous calculated columns to allow rerunning.
+# ============================================================
+
+HQ_results <- TEF_Cavalas %>%
+  dplyr::select(
+    Sample_ID,
+    City,
+    Compound,
+    Concentration_ww
+  ) %>%
+  dplyr::left_join(
+    RfD_table,
+    by = "Compound"
+  ) %>%
+  dplyr::mutate(
+    EDI_PCB_ng_kg_day =
+      Concentration_ww * fish_intake / body_weight,
+
+    # Convert ng to mg
+    EDI_PCB_mg_kg_day =
+      EDI_PCB_ng_kg_day / 1e6,
+
+    HQ =
+      EDI_PCB_mg_kg_day / RfD_mg_kg_day
+  )
+
+# Confirm one row per specimen and congener
+stopifnot(
+  anyDuplicated(
+    HQ_results[c("Sample_ID", "City", "Compound")]
+  ) == 0L,
+  !anyNA(HQ_results$RfD_mg_kg_day)
+)
+
+HQ_results
+```
+
+### Specimens and congeners with HQ above 1
+
+```{r HQ-exceedances}
+HQ_above_1 <- HQ_results %>%
+  dplyr::filter(HQ > 1) %>%
+  dplyr::arrange(
+    City,
+    Sample_ID,
+    dplyr::desc(HQ)
+  )
+
+print(HQ_above_1, n = Inf, width = Inf)
+```
+
+### HQ summary by city and congener
+
+```{r HQ-summary}
+HQ_summary <- HQ_results %>%
+  dplyr::group_by(City, Compound) %>%
+  dplyr::summarise(
+    N_total = dplyr::n(),
+    N_valid = sum(!is.na(HQ)),
+    N_missing = sum(is.na(HQ)),
+
+    N_above_1 = sum(HQ > 1, na.rm = TRUE),
+
+    Mean_HQ = if (all(is.na(HQ))) {
+      NA_real_
+    } else {
+      mean(HQ, na.rm = TRUE)
+    },
+
+    Median_HQ = if (all(is.na(HQ))) {
+      NA_real_
+    } else {
+      median(HQ, na.rm = TRUE)
+    },
+
+    Max_HQ = if (all(is.na(HQ))) {
+      NA_real_
+    } else {
+      max(HQ, na.rm = TRUE)
+    },
+
+    # Mean among specimens exceeding HQ = 1
+    Mean_HQ_above_1 = if (any(HQ > 1, na.rm = TRUE)) {
+      mean(HQ[!is.na(HQ) & HQ > 1])
+    } else {
+      NA_real_
+    },
+
+    .groups = "drop"
+  ) %>%
+  dplyr::mutate(
+    Percent_above_1 = dplyr::if_else(
+      N_valid > 0L,
+      100 * N_above_1 / N_valid,
+      NA_real_
+    )
+  )
+
+print(HQ_summary, n = Inf, width = Inf)
+```
+
+### Number of specimens with any congener HQ above 1
+
+A specimen is counted once, even if several congeners exceed 1.
+Specimens with missing congener HQs and no observed exceedance
+are classified as incomplete.
+
+```{r HQ-specimen-summary}
+HQ_by_specimen <- HQ_results %>%
+  dplyr::group_by(City, Sample_ID) %>%
+  dplyr::summarise(
+    N_congeners = dplyr::n(),
+    N_missing_HQ = sum(is.na(HQ)),
+
+    Max_congener_HQ = if (all(is.na(HQ))) {
+      NA_real_
+    } else {
+      max(HQ, na.rm = TRUE)
+    },
+
+    Any_HQ_above_1 = if (any(HQ > 1, na.rm = TRUE)) {
+      TRUE
+    } else if (anyNA(HQ)) {
+      NA
+    } else {
+      FALSE
+    },
+
+    .groups = "drop"
+  )
+
+HQ_specimen_summary <- HQ_by_specimen %>%
+  dplyr::group_by(City) %>%
+  dplyr::summarise(
+    N_total = dplyr::n(),
+    N_with_any_HQ_above_1 =
+      sum(Any_HQ_above_1, na.rm = TRUE),
+    N_with_all_HQ_at_or_below_1 =
+      sum(!Any_HQ_above_1, na.rm = TRUE),
+    N_incomplete_without_observed_exceedance =
+      sum(is.na(Any_HQ_above_1)),
+    .groups = "drop"
+  )
+
+HQ_specimen_summary
+
+# Inspect all specimens, including their maximum congener HQ
+print(HQ_by_specimen, n = Inf)
+```
+
+### Save outputs
+
+```{r HQ-save}
+write.csv(
+  HQ_results,
+  "HQ_individual_results.csv",
+  row.names = FALSE
+)
+
+write.csv(
+  HQ_above_1,
+  "HQ_above_1.csv",
+  row.names = FALSE
+)
+
+write.csv(
+  HQ_summary,
+  "HQ_summary_by_city_and_congener.csv",
+  row.names = FALSE
+)
+
+write.csv(
+  HQ_by_specimen,
+  "HQ_by_specimen.csv",
+  row.names = FALSE
+)
+```
+
+Carcinogenic Risk
+```{r}
+# Calculate lifetime-average dose and carcinogenic risk using WHO-2022 TEQ.
+# ============================================================
+# CARCINOGENIC RISK FROM TOTAL DL-PCB TEQ
+# Muscle samples only
+# WHO-2022
+# ============================================================
+
+
+# ============================================================
+# 1. EXPOSURE PARAMETERS
+# ============================================================
+
+fish_intake <- 18.8       # g/day
+body_weight <- 70          # kg
+
+exposure_duration <- 70    # years
+exposure_frequency <- 365  # days/year
+averaging_time <- 70 * 365 # days
+
+
+# ============================================================
+# 2. TCDD ORAL CANCER SLOPE FACTOR
+# ============================================================
+#
+# RAIS CSFo for 2,3,7,8-TCDD
+# Unit = (mg/kg-day)^-1
+
+CSF_TCDD <- 1.30e5
+
+
+# ============================================================
+# 3. CALCULATE CARCINOGENIC RISK
+# ============================================================
+#
+# Your TEQ variables are:
+#
+# Sum_DLPCB_TEQ_2022_pg_g
+#
+# Unit = pg TEQ/g wet weight
+#
+# First calculate lifetime average daily dose (LADD)
+# in pg TEQ/kg bw/day.
+#
+# Then convert pg -> mg:
+#
+# 1 mg = 1e9 pg
+#
+# Finally:
+#
+# CR = LADD (mg/kg-day) x CSF
+
+
+EDI_Cavalas <- EDI_Cavalas %>%
+  mutate(
+    
+    # --------------------------------------------------------
+    # --------------------------------------------------------
+    
+
+    
+    
+    # Convert pg/kg-day to mg/kg-day
+
+    
+    
+    # Cancer risk
+
+    
+    
+    # --------------------------------------------------------
+    # WHO 2022
+    # --------------------------------------------------------
+    
+    LADD_2022_pg_kg_day =
+      (
+        Sum_DLPCB_TEQ_2022_pg_g *
+        fish_intake *
+        exposure_duration *
+        exposure_frequency
+      ) /
+      (
+        body_weight *
+        averaging_time
+      ),
+    
+    
+    # Convert pg/kg-day to mg/kg-day
+    LADD_2022_mg_kg_day =
+      LADD_2022_pg_kg_day / 1e9,
+    
+    
+    # Cancer risk
+    CR_2022 =
+      LADD_2022_mg_kg_day * CSF_TCDD
+  )
+
+View(EDI_Cavalas)
+
+EDI_Cavalas %>%
+    dplyr::select(
+    Sample_ID,
+    City,
+    CR_2022
+  ) %>%
+  mutate(
+
+    CR_2022 = format(CR_2022, scientific = TRUE, digits = 3)
+  ) %>%
+  View()
+
+
+CR_summary <- EDI_Cavalas %>%
+  group_by(City) %>%
+  summarise(
+    N = n(),
+    
+
+
+
+
+    
+    CR_2022_mean = mean(CR_2022, na.rm = TRUE),
+    CR_2022_SE = sd(CR_2022, na.rm = TRUE) /
+      sqrt(sum(!is.na(CR_2022))),
+    CR_2022_min = min(CR_2022, na.rm = TRUE),
+    CR_2022_max = max(CR_2022, na.rm = TRUE),
+    
+    .groups = "drop"
+  )
+
+CR_summary
+
+
+
+
+```
+
+CR with median
+```{r}
+# Summarize WHO-2022 CR medians, quartiles, and overlapping exceedance thresholds.
+
+# ============================================================
+# CARCINOGENIC RISK SUMMARY
+# Median, IQR, and risk-threshold exceedances
+# ============================================================
+
+library(dplyr)
+library(tidyr)
+
+
+# ============================================================
+# 1. CONVERT CR DATA TO LONG FORMAT
+# ============================================================
+
+CR_long <- EDI_Cavalas %>%
+  
+  dplyr::select(
+    Sample_ID,
+    City,
+    CR_2022
+  ) %>%
+  
+  tidyr::pivot_longer(
+    cols = c(CR_2022),
+    names_to = "TEF",
+    values_to = "CR"
+  ) %>%
+  
+  dplyr::mutate(
+    TEF = dplyr::recode(
+      TEF,
+      "CR_2022" = "WHO-2022"
+    )
+  )
+
+
+# ============================================================
+# 2. MEDIAN AND IQR BY CITY
+# ============================================================
+
+CR_distribution <- CR_long %>%
+  
+  group_by(City, TEF) %>%
+  
+  summarise(
+    
+    N = sum(!is.na(CR)),
+    
+    Median = median(CR, na.rm = TRUE),
+    
+    Q1 = quantile(
+      CR,
+      probs = 0.25,
+      na.rm = TRUE
+    ),
+    
+    Q3 = quantile(
+      CR,
+      probs = 0.75,
+      na.rm = TRUE
+    ),
+    
+    IQR = IQR(
+      CR,
+      na.rm = TRUE
+    ),
+    
+    Min = min(CR, na.rm = TRUE),
+    
+    Max = max(CR, na.rm = TRUE),
+    
+    .groups = "drop"
+  )
+
+
+CR_distribution
+
+CR_distribution_formatted <- CR_distribution %>%
+  mutate(
+    across(
+      c(Median, Q1, Q3, IQR, Min, Max),
+      ~ format(
+        .x,
+        scientific = TRUE,
+        digits = 3
+      )
+    )
+  )
+
+CR_distribution_formatted
+
+# ============================================================
+# 3. NUMBER AND PERCENTAGE ABOVE RISK LEVELS
+# ============================================================
+
+CR_thresholds <- CR_long %>%
+  
+  group_by(City, TEF) %>%
+  
+  summarise(
+    
+    N = sum(!is.na(CR)),
+    
+    
+    # --------------------------------------------------------
+    # > 10^-6
+    # --------------------------------------------------------
+    
+    N_above_1e6 =
+      sum(CR > 1e-6, na.rm = TRUE),
+    
+    Percent_above_1e6 =
+      100 * N_above_1e6 / N,
+    
+    
+    # --------------------------------------------------------
+    # > 10^-5
+    # --------------------------------------------------------
+    
+    N_above_1e5 =
+      sum(CR > 1e-5, na.rm = TRUE),
+    
+    Percent_above_1e5 =
+      100 * N_above_1e5 / N,
+    
+    
+    # --------------------------------------------------------
+    # > 10^-4
+    # --------------------------------------------------------
+    
+    N_above_1e4 =
+      sum(CR > 1e-4, na.rm = TRUE),
+    
+    Percent_above_1e4 =
+      100 * N_above_1e4 / N,
+    
+    .groups = "drop"
+  )
+
+
+CR_thresholds
+
+# ============================================================
+# 4. MANUSCRIPT-READY TABLE
+# ============================================================
+
+CR_table <- CR_distribution %>%
+  
+  left_join(
+    CR_thresholds,
+    by = c("City", "TEF", "N")
+  ) %>%
+  
+  mutate(
+    
+    `Median (IQR)` = sprintf(
+      "%.2e (%.2e–%.2e)",
+      Median,
+      Q1,
+      Q3
+    ),
+    
+    `>10^-6, n (%)` = sprintf(
+      "%d (%.1f%%)",
+      N_above_1e6,
+      Percent_above_1e6
+    ),
+    
+    `>10^-5, n (%)` = sprintf(
+      "%d (%.1f%%)",
+      N_above_1e5,
+      Percent_above_1e5
+    ),
+    
+    `>10^-4, n (%)` = sprintf(
+      "%d (%.1f%%)",
+      N_above_1e4,
+      Percent_above_1e4
+    )
+  ) %>%
+  
+  dplyr::select(
+    City,
+    TEF,
+    N,
+    `Median (IQR)`,
+    `>10^-6, n (%)`,
+    `>10^-5, n (%)`,
+    `>10^-4, n (%)`
+  )
+
+
+CR_table
+
+# 12. SAVE AS CSV
+
+
+write.csv(
+  CR_table,
+  file = "CR_table.csv",
+  row.names = FALSE,
+  fileEncoding = "UTF-8"
+)
+```
+
+
+BRA MAP
+```{r}
+# Draw the original map with the existing coordinates and styling.
+
+library(ggplot2)
+library(sf)
+library(geobr)
+library(patchwork)
+
+# Sampling sites
+# Replace these with your actual sampling coordinates if available
+sites <- data.frame(
+  City = c("Recife", "Salvador"),
+  Longitude = c(-34.88, -38.50),
+  Latitude = c(-8.05, -12.97)
+)
+
+sites_sf <- st_as_sf(
+  sites,
+  coords = c("Longitude", "Latitude"),
+  crs = 4326,
+  remove = FALSE
+)
+
+# Brazilian states
+states <- read_state(
+  year = 2020,
+  simplified = TRUE
+)
+
+# Main map
+main_map <- ggplot() +
+
+  # Brazilian states
+  geom_sf(
+    data = states,
+    fill = "grey95",
+    color = "grey50",
+    linewidth = 0.3
+  ) +
+
+  # Sampling sites
+  geom_sf(
+    data = sites_sf,
+    shape = 21,
+    fill = "black",
+    color = "black",
+    size = 3.5,
+    stroke = 0.7
+  ) +
+
+  # Site labels
+  geom_text(
+    data = sites,
+    aes(
+      x = Longitude,
+      y = Latitude,
+      label = City
+    ),
+    nudge_x = 0.5,
+    size = 4,
+    hjust = 0
+  ) +
+
+  # Atlantic Ocean
+  annotate(
+    "text",
+    x = -33.3,
+    y = -10.5,
+    label = "Atlantic Ocean",
+    angle = 90,
+    size = 4,
+    fontface = "italic"
+  ) +
+
+  # Northeast Brazil extent
+  coord_sf(
+    xlim = c(-42, -32),
+    ylim = c(-16, -6),
+    expand = FALSE
+  ) +
+
+  labs(
+    x = "Longitude",
+    y = "Latitude"
+  ) +
+
+  theme_classic(base_size = 12) +
+
+  theme(
+    panel.border = element_rect(
+      fill = NA,
+      color = "black",
+      linewidth = 0.6
+    )
+  )
+
+main_map
+
+# -----------------------------
+# 4. Brazil inset map
+# -----------------------------
+
+inset_map <- ggplot() +
+  
+  # Entire Brazil
+  geom_sf(
+    data = states,
+    fill = "grey90",
+    color = "grey65",
+    linewidth = 0.1
+  ) +
+  
+  # Sampling locations
+  geom_sf(
+    data = sites_sf,
+    color = "black",
+    size = 1.8
+  ) +
+  
+  coord_sf(
+    xlim = c(-74, -32),
+    ylim = c(-34, 6),
+    expand = FALSE
+  ) +
+  
+  theme_void() +
+  
+  theme(
+    panel.border = element_rect(
+      fill = NA,
+      color = "black",
+      linewidth = 0.5
+    )
+  )
+
+inset_map
+
+final_map_Cavala_BRA <- main_map +
+  inset_element(
+    inset_map,
+    left = 0.68,
+    bottom = 0.02,
+    right = 0.98,
+    top = 0.34
+  )
+
+
+final_map_Cavala_BRA
+
+ggsave("final_map_Cavala_BRA.png", plot= final_map_Cavala_BRA, width = 10, height = 6, dpi = 300)
+
+```
